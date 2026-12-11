@@ -1,10 +1,15 @@
 {
- "arclet": {"repo": "ostapyrih/Arclet", "ref": "main"},
- "games": [
-  "arclet:games/bounce",
-  "arclet:games/hello-world",
-  "arclet:games/engine-demo",
-  "arclet:games/ardubreakout",
-  "arclet:games/online-clock"
- ]
+  "arclet": {
+    "repo": "ostapyrih/Arclet",
+    "ref": "main"
+  },
+  "games": [
+    "arclet:apps/store",
+    "arclet:games/engine-demo",
+    "arclet:games/ardubreakout",
+    "arclet:games/online-clock"
+  ],
+  "system_apps": [
+    "store"
+  ]
 }

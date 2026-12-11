@@ -44,7 +44,11 @@ def main():
             sys.exit(f"publish: {g}: no game.json in {src}")
         print(f"publish: building {g}", flush=True)
         subprocess.run([os.path.join(arclet, "arclet"), "build", src], cwd=arclet, env=env, check=True)
-        gid = json.load(open(os.path.join(src, "game.json")))["id"]
+        meta = json.load(open(os.path.join(src, "game.json")))
+        gid = meta["id"]
+        # A system app gets the console's privileged API: only the ones named here.
+        if meta.get("kind", "game") != "game" and gid not in cfg.get("system_apps", []):
+            sys.exit(f"publish: {g}: kind {meta['kind']!r} is allowed only for system_apps in store.json")
         games.append(f"{src}={os.path.join(arclet, 'build', 'games', gid + '.arc')}")
 
     if os.path.isdir(out):
@@ -62,7 +66,7 @@ def main():
     rows = "\n".join(
         f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
         f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
-        f"<td><a href=\"{html.escape(g['url'])}\">.arc</a></td></tr>" for g in catalog["games"])
+        f"<td><a href=\"{html.escape(g['url'])}\">.arc</a></td></tr>" for g in catalog["games"] if g.get("kind") != "system")
     open(os.path.join(out, "index.html"), "w").write(
         "<!DOCTYPE html><meta charset=utf-8><title>Arclet Store</title>"
         "<style>body{font:15px system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}"
