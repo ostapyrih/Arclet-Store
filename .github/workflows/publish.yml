@@ -1,0 +1,64 @@
+# Builds every game in store.json, signs them and the catalog with the store key, and
+# publishes the site to GitHub Pages, where consoles read it (Arclet spec 7.1).
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arclet SDK
+        run: |
+          repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
+          ref=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["ref"])')
+          git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-arclet-toolchain-v1
+      - name: Compilers (the firmware's toolchain)
+        run: pip install platformio && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
+      - name: Store key
+        env:
+          STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
+          STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
+        run: |
+          if [ -z "$STORE_KEY" ] || [ -z "$STORE_CERT" ]; then
+            echo "::error::Set the ARCLET_STORE_KEY and ARCLET_STORE_CERT secrets (see README)"; exit 1
+          fi
+          umask 077
+          printf '%s\n' "$STORE_KEY" > "$RUNNER_TEMP/store.key"
+          printf '%s' "$STORE_CERT" | base64 -d > "$RUNNER_TEMP/store.cert"
+      - name: Build and sign
+        run: python3 tools/publish.py --arclet ../arclet --out site --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
