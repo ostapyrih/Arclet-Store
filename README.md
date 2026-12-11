@@ -29,10 +29,10 @@ key and a certificate for it:
 # in the Arclet repository, once, offline
 python3 sdk/tools/arckeys.py new project            # keys/project.key (secret) + keys/project.pub (commit)
 python3 sdk/tools/arckeys.py publisher store        # keys/publishers/store.key
-python3 sdk/tools/arckeys.py cert keys/project.key keys/publishers/store.pub store store.cert
+python3 sdk/tools/arckeys.py cert keys/project.key keys/publishers/store.pub store keys/publishers/store.cert
 # here
 gh secret set ARCLET_STORE_KEY < ../Arclet/keys/publishers/store.key
-base64 < ../Arclet/store.cert | gh secret set ARCLET_STORE_CERT
+base64 < ../Arclet/keys/publishers/store.cert | gh secret set ARCLET_STORE_CERT
 ```
 
 Until both secrets are set, the publish workflow stops with an error.
