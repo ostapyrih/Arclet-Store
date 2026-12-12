@@ -5,7 +5,7 @@ console. Consoles read it from GitHub Pages and install games over Wi-Fi (Arclet
 
 - `store.json`: which games are published. `arclet:games/<id>` is a game from the Arclet
   repository; `games/<id>` is a game kept here.
-- `motd.txt`: the message of the day that `online-clock` shows.
+- `motd.txt`: the message of the day used by the SDK's Online Clock example.
 - `tools/publish.py`: builds every game with the Arclet SDK, signs it, writes `catalog.json` and
   `catalog.json.sig`, and makes the site.
 - `.github/workflows/publish.yml`: runs that on every push to `main` and deploys to Pages:

@@ -5,10 +5,8 @@
   },
   "games": [
     "arclet:apps/store",
-    "arclet:games/engine-demo",
     "arclet:games/ardubreakout",
-    "arclet:games/arduventure",
-    "arclet:games/online-clock"
+    "arclet:games/arduventure"
   ],
   "system_apps": [
     "store"
