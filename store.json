@@ -5,8 +5,7 @@
   },
   "games": [
     "arclet:apps/store",
-    "arclet:games/ardubreakout",
-    "arclet:games/arduventure"
+    "arclet:games/ardubreakout"
   ],
   "system_apps": [
     "store"
