@@ -5,10 +5,12 @@
   },
   "games": [
     "arclet:apps/store",
+    "arclet:apps/j2me",
     "arclet:games/ardubreakout",
     "arclet:games/arduventure"
   ],
   "system_apps": [
-    "store"
+    "store",
+    "j2me"
   ]
 }
