@@ -69,24 +69,29 @@ def main():
         games += list(packages.values())
         arccatalog.make(out, key, cert, datetime.date.today().isoformat(), games, a.base_url)
         for game, (folder, _) in packages.items():
-            for image in folder.glob("screen[1-4].*"):
+            if game not in entries:
+                folder = Path(HERE, "screenshots", game)
+            for image in folder.glob(reviewed.SCREENSHOT_GLOB):
                 dest = Path(out, "games", game, image.name)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(image, dest)
     shutil.copy(os.path.join(HERE, "motd.txt"), os.path.join(out, "motd.txt"))
 
     catalog = json.load(open(os.path.join(out, "catalog.json")))
-    if entries:
-        for game in catalog["games"]:
-            if record := entries.get(game["id"]):
-                game.update(build_sha512=record["sha512"], review_id=record["id"])
-                screenshots = sorted(Path(out, "games", game["id"]).glob("screen[1-4].*"))
-                if screenshots:
-                    prefix = a.base_url.rstrip("/") + "/" if a.base_url else ""
-                    game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
-        data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
-        Path(out, "catalog.json").write_bytes(data)
-        Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + arcrelease.sign(data, key))
+    prefix = a.base_url.rstrip("/") + "/" if a.base_url else ""
+    for game in catalog["games"]:
+        gid = game["id"]
+        if record := entries.get(gid):
+            game.update(build_sha512=record["sha512"], review_id=record["id"])
+        publisher = entries.get(gid, {}).get("publisher")
+        if publisher or gid in cfg.get("published_builds", {}):
+            game["publisher"] = publisher or "Arclet Store"
+        screenshots = sorted(Path(out, "games", gid).glob(reviewed.SCREENSHOT_GLOB))
+        if 2 <= len(screenshots) <= 6:
+            game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
+    data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
+    Path(out, "catalog.json").write_bytes(data)
+    Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + arcrelease.sign(data, key))
     rows = "\n".join(
         f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
         f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"

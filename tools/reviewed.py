@@ -11,6 +11,8 @@ import struct
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,26}")
 HASH = re.compile(r"[a-f0-9]{128}")
 ASSET = re.compile(r"([a-f0-9]{128})\.(png|jpeg)")
+SCREENSHOT_GLOB = "screen[1-6].*"
+ASSET_SLOTS = {"cover"} | {f"screen{i}" for i in range(1, 7)}
 HEADER = struct.Struct("<4sHH5I")
 SEGMENT = struct.Struct("<B3xHH6I")
 
@@ -117,7 +119,7 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         descriptions.setdefault("en", record["description"])
         meta["description"] = descriptions
     assets = record.get("assets", {})
-    if not isinstance(assets, dict) or set(assets) - {"cover", "screen1", "screen2", "screen3", "screen4"}:
+    if not isinstance(assets, dict) or set(assets) - ASSET_SLOTS:
         raise ValueError("invalid Store image slots")
     for slot, name in sorted(assets.items()):
         match = ASSET.fullmatch(name)
