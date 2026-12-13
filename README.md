@@ -19,6 +19,11 @@ Open a pull request that adds the game to `store.json` (and its folder to `games
 lives here). Its `game.json` needs `version`, `description` (`en`, `uk`), `genre`, `license` and
 `source_url`. Raise `version` to ship an update: consoles offer it in the Store.
 
+An optional `"cover": "cover.svg"` in `game.json` points to an SVG, PNG, JPEG
+or WebP inside the game folder. The publisher copies it to Pages and records the
+published path in the signed catalog. For example, see
+[`games/ardubreakout/`](games/ardubreakout/).
+
 ## Signing
 
 Consoles trust a game and the catalog only when they are signed by the Arclet project key or by

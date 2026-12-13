@@ -6,7 +6,7 @@
   "games": [
     "arclet:apps/store",
     "arclet:apps/j2me",
-    "arclet:games/ardubreakout",
+    "games/ardubreakout",
     "arclet:games/arduventure"
   ],
   "system_apps": [
