@@ -3,11 +3,11 @@
 The game catalogue of [Arclet](https://github.com/ostapyrih/Arclet), the open ESP32 game
 console. Consoles read it from GitHub Pages and install games over Wi-Fi (Arclet spec 7.1).
 
-- `store.json`: which games are published. `arclet:games/<id>` is a game from the Arclet
-  repository; `games/<id>` is a game kept here.
+- `store.json`: system app sources and the listing metadata and checksums for the two original
+  Store releases. Their already-signed packages come from the private Developer Console repository.
 - `motd.txt`: the message of the day used by the SDK's Online Clock example.
-- `tools/publish.py`: builds every game with the Arclet SDK, signs it, writes `catalog.json` and
-  `catalog.json.sig`, and makes the site.
+- `tools/publish.py`: builds system apps, packages approved Developer Console uploads without
+  rebuilding them, and writes the signed catalog and site.
 - `.github/workflows/publish.yml`: runs that on every push to `main` and deploys to Pages:
   `https://ostapyrih.github.io/Arclet-Store/catalog.json`, the console's default store address.
 
@@ -15,14 +15,12 @@ Everything is static files: no server of our own.
 
 ## Adding a game
 
-Open a pull request that adds the game to `store.json` (and its folder to `games/` if the source
-lives here). Its `game.json` needs `version`, `description` (`en`, `uk`), `genre`, `license` and
-`source_url`. Raise `version` to ship an update: consoles offer it in the Store.
+Create a project in the [Developer Console](https://arclet.ostapyrih.com/developer/), fill in its
+English listing, upload an `.arc`, and submit it for review. Publishing after review writes the
+approved build and listing to the catalog. Raise the package version to ship an update.
 
-An optional `"cover": "cover.svg"` in `game.json` points to an SVG, PNG, JPEG
-or WebP inside the game folder. The publisher copies it to Pages and records the
-published path in the signed catalog. For example, see
-[`games/ardubreakout/`](games/ardubreakout/).
+The Store listing tab also accepts a cover and screenshots. Existing listings keep their
+original author and license.
 
 ## Signing
 
@@ -47,7 +45,7 @@ Until both secrets are set, the publish workflow stops with an error.
 A console built with `ARCLET_DEV_MODE=1` also trusts your own `keys/dev.key`:
 
 ```bash
-python3 tools/publish.py --arclet ../Arclet --out site --key ../Arclet/keys/dev.key
+python3 tools/publish.py --arclet ../Arclet --out site --key ../Arclet/keys/dev.key --builds ../Arclet-Builds
 cd site && python3 -m http.server 8000
 # on the console's serial console: #http://<this computer's IP>:8000/catalog.json
 ```

@@ -1,4 +1,4 @@
-# Builds every game in store.json, signs them and the catalog with the store key, and
+# Packages system apps and Developer Console builds, signs the catalog, and
 # publishes the site to GitHub Pages, where consoles read it (Arclet spec 7.1).
 name: Publish
 
@@ -31,8 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Private reviewed builds
-        if: inputs.release || hashFiles('reviewed-releases.json') != ''
+      - name: Developer Console builds
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.ARCLET_BUILD_REPO }}

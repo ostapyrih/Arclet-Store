@@ -56,30 +56,48 @@ def checked_body(blob, game):
     return blob[:end], (version >> 16, version >> 8 & 255, version & 255), author
 
 
-def materialize(record, private, work, key, cert, sign, original=None):
+def package_file(private, game, digest):
+    if not ID.fullmatch(game) or not HASH.fullmatch(digest):
+        raise ValueError("invalid build reference")
+    file = private / "builds" / game / (digest + ".arc")
+    blob = file.read_bytes()
+    if hashlib.sha512(blob).hexdigest() != digest:
+        raise ValueError("build hash mismatch")
+    return file, blob
+
+
+def published_package(private, game, release, original):
+    """Use the already signed package from the public Store for the initial release."""
+    src, meta = original
+    file, blob = package_file(private, game, release["sha512"])
+    _, version, author = checked_body(blob, game)
+    if (meta.get("kind", "game") != "game" or meta.get("author") != author
+            or ".".join(map(str, version)) != release["version"]):
+        raise ValueError("original Store build does not match the listing")
+    return src, file
+
+
+def materialize(record, private, work, key, cert, sign, original=None, published=None):
     game, digest = record["game"], record["sha512"]
     if not ID.fullmatch(game) or not HASH.fullmatch(digest) or type(record["id"]) is not int or record["id"] < 1:
         raise ValueError("invalid release request")
-    if not record["title"] or len(record["title"].encode()) > 96 or len(record["description"].encode()) > 4000:
-        raise ValueError("invalid reviewed metadata")
     title_en, description_en = record.get("title_en", ""), record.get("description_en", "")
+    if (not (title_en or record["title"]) or len(record["title"].encode()) > 96
+            or len(record["description"].encode()) > 4000):
+        raise ValueError("invalid reviewed metadata")
     if len(title_en.encode()) > 96 or len(description_en.encode()) > 4000:
         raise ValueError("invalid reviewed translations")
-    file = private / "builds" / game / (digest + ".arc")
-    if not 1 <= file.stat().st_size <= 2 * 1024 * 1024:
-        raise ValueError("build outside allowed size")
-    blob = file.read_bytes()
-    if hashlib.sha512(blob).hexdigest() != digest:
-        raise ValueError("reviewed build hash mismatch")
+    _, blob = package_file(private, game, digest)
     body, version, author = checked_body(blob, game)
-    meta = {"id": game, "name": {"uk": record["title"], "en": title_en or record["title"]}}
+    meta = {"id": game, "name": {"en": title_en or record["title"], "uk": record["title"] or title_en}}
     folder = work / game
     folder.mkdir()
     if original:
         src, existing = original
         if existing.get("kind", "game") != "game" or author != existing.get("author", ""):
             raise ValueError("existing Store attribution or app type does not match")
-        if version <= tuple(map(int, existing["version"].split("."))):
+        previous_version = published["version"] if published else existing["version"]
+        if version <= tuple(map(int, previous_version.split("."))):
             raise ValueError("release must increase the Store version")
         meta = dict(existing, name=meta["name"])
         # The reviewed upload supplies the complete game; old per-arch files
@@ -122,7 +140,7 @@ def materialize(record, private, work, key, cert, sign, original=None):
     return (folder, package), version
 
 
-def prepare(registry, source, args, work, sign):
+def prepare(registry, source, published, args, work, sign):
     entries = json.loads(registry.read_text()) if registry.exists() else {}
     current = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
     previous = None
@@ -132,15 +150,20 @@ def prepare(registry, source, args, work, sign):
         if previous and previous["id"] > current["id"]:
             raise ValueError("release has been superseded")
         entries[game] = current
-    if not entries:
+    if not entries and not published:
         return {}, {}
     if not args.builds:
         raise ValueError("private build checkout is required")
-    output = {}
+    private = Path(args.builds)
+    output = {
+        game: published_package(private, game, release, source[game])
+        for game, release in published.items() if game not in entries
+    }
     for game, record in entries.items():
         if record["game"] != game:
             raise ValueError("registry Game ID mismatch")
-        output[game], version = materialize(record, Path(args.builds), work, args.key, args.cert, sign, source.get(game))
+        output[game], version = materialize(
+            record, private, work, args.key, args.cert, sign, source.get(game), published.get(game))
         if current == record and previous and previous != record:
             old_file = Path(args.builds) / "builds" / game / (previous["sha512"] + ".arc")
             _, old_version, _ = checked_body(old_file.read_bytes(), game)

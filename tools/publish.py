@@ -55,13 +55,14 @@ def main():
         shutil.rmtree(out)
     import arccatalog
     with tempfile.TemporaryDirectory(prefix="arclet-reviewed-") as tmp:
-        entries, packages = reviewed.prepare(registry, sources, a, Path(tmp), arcrelease.sign)
+        entries, packages = reviewed.prepare(
+            registry, sources, cfg.get("published_builds", {}), a, Path(tmp), arcrelease.sign)
         games = []
         for gid, (src, meta) in sources.items():
             if gid in packages:
                 continue
-            if meta.get("kind", "game") != "game" and gid not in cfg.get("system_apps", []):
-                sys.exit(f"publish: {gid}: only system_apps may use the privileged API")
+            if gid not in cfg.get("system_apps", []) or meta.get("kind") != "system":
+                sys.exit(f"publish: {gid}: expected a system app or a Developer Console build")
             print(f"publish: building {gid}", flush=True)
             subprocess.run([os.path.join(arclet, "arclet"), "build", src], cwd=arclet, env=env, check=True)
             games.append((src, os.path.join(arclet, "build", "games", gid + ".arc")))
@@ -91,7 +92,7 @@ def main():
         f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
         f"<td><a href=\"{html.escape(g['url'])}\">.arc</a></td></tr>" for g in catalog["games"] if g.get("kind") != "system")
     open(os.path.join(out, "index.html"), "w").write(
-        "<!DOCTYPE html><meta charset=utf-8><title>Arclet Store</title>"
+        "<!DOCTYPE html><html lang=\"en\"><meta charset=utf-8><title>Arclet Store</title>"
         "<style>body{font:15px system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}"
         "td,th{padding:.3rem .6rem;text-align:left;border-bottom:1px solid #ddd}</style>"
         f"<h1>Arclet Store</h1><p>Games for <a href=\"https://github.com/ostapyrih/Arclet\">Arclet</a> consoles, "
