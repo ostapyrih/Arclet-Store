@@ -17,6 +17,10 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
+
+import reviewed
 
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -28,41 +32,60 @@ def main():
     ap.add_argument("--key", required=True)
     ap.add_argument("--cert")
     ap.add_argument("--base-url", default="")
+    ap.add_argument("--builds", help="checkout of the private build repository")
     a = ap.parse_args()
     arclet = os.path.abspath(a.arclet)
     out = os.path.abspath(a.out)
     key, cert = os.path.abspath(a.key), os.path.abspath(a.cert) if a.cert else None
     cfg = json.load(open(os.path.join(HERE, "store.json")))
+    sys.path.insert(0, os.path.join(arclet, "sdk", "tools"))
+    import arcrelease
+
+    registry = Path(HERE) / "reviewed-releases.json"
+    sources = {}
+    for g in cfg["games"]:
+        src = Path(arclet, g[len("arclet:"):]) if g.startswith("arclet:") else Path(HERE, g)
+        meta = json.loads((src / "game.json").read_text())
+        sources[meta["id"]] = (src, meta)
 
     env = dict(os.environ, ARCLET_SIGN_KEY=key)
     if cert:
         env["ARCLET_SIGN_CERT"] = cert
-    games = []
-    for g in cfg["games"]:
-        src = os.path.join(arclet, g[len("arclet:"):]) if g.startswith("arclet:") else os.path.join(HERE, g)
-        if not os.path.isfile(os.path.join(src, "game.json")):
-            sys.exit(f"publish: {g}: no game.json in {src}")
-        print(f"publish: building {g}", flush=True)
-        subprocess.run([os.path.join(arclet, "arclet"), "build", src], cwd=arclet, env=env, check=True)
-        meta = json.load(open(os.path.join(src, "game.json")))
-        gid = meta["id"]
-        # A system app gets the console's privileged API: only the ones named here.
-        if meta.get("kind", "game") != "game" and gid not in cfg.get("system_apps", []):
-            sys.exit(f"publish: {g}: kind {meta['kind']!r} is allowed only for system_apps in store.json")
-        games.append(f"{src}={os.path.join(arclet, 'build', 'games', gid + '.arc')}")
-
     if os.path.isdir(out):
         shutil.rmtree(out)
-    cmd = [sys.executable, os.path.join(arclet, "sdk", "tools", "arccatalog.py"), "--out", out, "--key", key,
-           "--date", datetime.date.today().isoformat()]
-    if cert:
-        cmd += ["--cert", cert]
-    if a.base_url:
-        cmd += ["--base-url", a.base_url]
-    subprocess.run(cmd + games, check=True)
+    import arccatalog
+    with tempfile.TemporaryDirectory(prefix="arclet-reviewed-") as tmp:
+        entries, packages = reviewed.prepare(registry, sources, a, Path(tmp), arcrelease.sign)
+        games = []
+        for gid, (src, meta) in sources.items():
+            if gid in packages:
+                continue
+            if meta.get("kind", "game") != "game" and gid not in cfg.get("system_apps", []):
+                sys.exit(f"publish: {gid}: only system_apps may use the privileged API")
+            print(f"publish: building {gid}", flush=True)
+            subprocess.run([os.path.join(arclet, "arclet"), "build", src], cwd=arclet, env=env, check=True)
+            games.append((src, os.path.join(arclet, "build", "games", gid + ".arc")))
+        games += list(packages.values())
+        arccatalog.make(out, key, cert, datetime.date.today().isoformat(), games, a.base_url)
+        for game, (folder, _) in packages.items():
+            for image in folder.glob("screen[1-4].*"):
+                dest = Path(out, "games", game, image.name)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(image, dest)
     shutil.copy(os.path.join(HERE, "motd.txt"), os.path.join(out, "motd.txt"))
 
     catalog = json.load(open(os.path.join(out, "catalog.json")))
+    if entries:
+        for game in catalog["games"]:
+            if record := entries.get(game["id"]):
+                game.update(build_sha512=record["sha512"], review_id=record["id"])
+                screenshots = sorted(Path(out, "games", game["id"]).glob("screen[1-4].*"))
+                if screenshots:
+                    prefix = a.base_url.rstrip("/") + "/" if a.base_url else ""
+                    game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
+        data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
+        Path(out, "catalog.json").write_bytes(data)
+        Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + arcrelease.sign(data, key))
     rows = "\n".join(
         f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
         f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
@@ -76,6 +99,8 @@ def main():
         "install from Store on the console.</p>"
         f"<table><tr><th>Game</th><th>Version</th><th>About</th><th></th></tr>{rows}</table>\n")
     print(f"publish: {out}: {len(catalog['games'])} games")
+    if os.environ.get("REVIEWED_RELEASE"):
+        registry.write_text(json.dumps(entries, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
 
 if __name__ == "__main__":

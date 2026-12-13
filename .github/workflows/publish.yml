@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Approved release record from Arclet Developer Console
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -18,9 +23,22 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Private reviewed builds
+        if: inputs.release || hashFiles('reviewed-releases.json') != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.ARCLET_BUILD_REPO }}
+          ssh-key: ${{ secrets.ARCLET_BUILD_READ_KEY }}
+          path: private-builds
+          persist-credentials: false
       - name: Arclet SDK
         run: |
           repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
@@ -48,7 +66,17 @@ jobs:
           printf '%s\n' "$STORE_KEY" > "$RUNNER_TEMP/store.key"
           printf '%s' "$STORE_CERT" | base64 -d > "$RUNNER_TEMP/store.cert"
       - name: Build and sign
-        run: python3 tools/publish.py --arclet ../arclet --out site --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
+        env:
+          REVIEWED_RELEASE: ${{ inputs.release }}
+        run: python3 tools/publish.py --arclet ../arclet --out site --builds private-builds --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
+      - name: Record approved release
+        if: inputs.release
+        run: |
+          git add reviewed-releases.json
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record reviewed game release"
+            git push origin HEAD:main
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

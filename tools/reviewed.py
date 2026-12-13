@@ -1,0 +1,149 @@
+"""Materialize and sign the exact builds approved in the Developer Console."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+
+
+ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,26}")
+HASH = re.compile(r"[a-f0-9]{128}")
+ASSET = re.compile(r"([a-f0-9]{128})\.(png|jpeg)")
+HEADER = struct.Struct("<4sHH5I")
+SEGMENT = struct.Struct("<B3xHH6I")
+
+
+def checked_body(blob, game):
+    magic, fmt, header, off, size, table, count, reserved = HEADER.unpack_from(blob)
+    end = table + count * SEGMENT.size
+    if (magic != b"ACL0" or fmt or reserved or header != HEADER.size or off != header
+            or size != 256 or table != off + size or not 1 <= count <= 4 or end > len(blob)):
+        raise ValueError("invalid package layout")
+    if (blob[off:off+8] != b"ARCM\0\0\0\1" or blob[off+48:off+76].rstrip(b"\0") != game.encode()
+            or blob[table-4:table] != b"\0" * 4):
+        raise ValueError("expected an ordinary game with the reviewed Game ID")
+    version, = struct.unpack_from("<I", blob, off + 8)
+    if not 1 <= version <= 0xFFFFFF:
+        raise ValueError("package needs a nonzero release version")
+    seen = set()
+    native_abis = set()
+    for i in range(count):
+        arch, major, minor, start, text, data, bss, entry, relocs = SEGMENT.unpack_from(blob, table+i*SEGMENT.size)
+        if arch in seen or start != end or not text:
+            raise ValueError("invalid segment")
+        seen.add(arch)
+        end = (start + text + data + 4*relocs + 3) & ~3
+        if end > len(blob):
+            raise ValueError("truncated segment")
+        if arch == 128:
+            if text > 65536 or text < 8 or data or bss or entry or relocs or blob[start:start+8] != b"\0asm\1\0\0\0":
+                raise ValueError("invalid WASM segment")
+        elif arch in {1, 2, 3}:
+            native_abis.add((major, minor))
+            if entry >= text:
+                raise ValueError("invalid native entry point")
+        else:
+            raise ValueError("unknown architecture")
+    trailer = blob[end:]
+    if len(native_abis) != 1 or not (
+        not trailer or len(trailer) == 72 and trailer[:4] == b"ARSG"
+        or len(trailer) == 200 and trailer[:4] == b"ARCC" and trailer[128:132] == b"ARSG"
+    ):
+        raise ValueError("invalid package signature envelope")
+    author = blob[off+156:off+188].rstrip(b"\0").decode()
+    return blob[:end], (version >> 16, version >> 8 & 255, version & 255), author
+
+
+def materialize(record, private, work, key, cert, sign, original=None):
+    game, digest = record["game"], record["sha512"]
+    if not ID.fullmatch(game) or not HASH.fullmatch(digest) or type(record["id"]) is not int or record["id"] < 1:
+        raise ValueError("invalid release request")
+    if not record["title"] or len(record["title"].encode()) > 96 or len(record["description"].encode()) > 4000:
+        raise ValueError("invalid reviewed metadata")
+    title_en, description_en = record.get("title_en", ""), record.get("description_en", "")
+    if len(title_en.encode()) > 96 or len(description_en.encode()) > 4000:
+        raise ValueError("invalid reviewed translations")
+    file = private / "builds" / game / (digest + ".arc")
+    if not 1 <= file.stat().st_size <= 2 * 1024 * 1024:
+        raise ValueError("build outside allowed size")
+    blob = file.read_bytes()
+    if hashlib.sha512(blob).hexdigest() != digest:
+        raise ValueError("reviewed build hash mismatch")
+    body, version, author = checked_body(blob, game)
+    meta = {"id": game, "name": {"uk": record["title"], "en": title_en or record["title"]}}
+    folder = work / game
+    folder.mkdir()
+    if original:
+        src, existing = original
+        if existing.get("kind", "game") != "game" or author != existing.get("author", ""):
+            raise ValueError("existing Store attribution or app type does not match")
+        if version <= tuple(map(int, existing["version"].split("."))):
+            raise ValueError("release must increase the Store version")
+        meta = dict(existing, name=meta["name"])
+        # The reviewed upload supplies the complete game; old per-arch files
+        # belong to the previous version and must not be carried forward.
+        meta.pop("per_arch_download", None)
+        if "cover" in meta:
+            cover = src / meta["cover"]
+            dest = folder / meta["cover"]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(cover.read_bytes())
+    if description_en or record["description"]:
+        descriptions = dict(meta.get("description", {}))
+        for lang, text in (("uk", record["description"]), ("en", description_en)):
+            if text:
+                descriptions[lang] = text
+        descriptions.setdefault("uk", description_en)
+        descriptions.setdefault("en", record["description"])
+        meta["description"] = descriptions
+    assets = record.get("assets", {})
+    if not isinstance(assets, dict) or set(assets) - {"cover", "screen1", "screen2", "screen3", "screen4"}:
+        raise ValueError("invalid Store image slots")
+    for slot, name in sorted(assets.items()):
+        match = ASSET.fullmatch(name)
+        if not match:
+            raise ValueError("invalid Store image reference")
+        source = private / "assets" / game / name
+        if not 1 <= source.stat().st_size <= 1024 * 1024:
+            raise ValueError("image outside allowed size")
+        data = source.read_bytes()
+        if hashlib.sha512(data).hexdigest() != match[1]:
+            raise ValueError("reviewed image hash mismatch")
+        filename = f"{slot}.{match[2]}"
+        (folder / filename).write_bytes(data)
+        if slot == "cover":
+            meta["cover"] = filename
+    body += Path(cert).read_bytes() if cert else b""
+    package = folder / (game + ".arc")
+    package.write_bytes(body + sign(body, key))
+    (folder / "game.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return (folder, package), version
+
+
+def prepare(registry, source, args, work, sign):
+    entries = json.loads(registry.read_text()) if registry.exists() else {}
+    current = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
+    previous = None
+    if current:
+        game = current["game"]
+        previous = entries.get(game)
+        if previous and previous["id"] > current["id"]:
+            raise ValueError("release has been superseded")
+        entries[game] = current
+    if not entries:
+        return {}, {}
+    if not args.builds:
+        raise ValueError("private build checkout is required")
+    output = {}
+    for game, record in entries.items():
+        if record["game"] != game:
+            raise ValueError("registry Game ID mismatch")
+        output[game], version = materialize(record, Path(args.builds), work, args.key, args.cert, sign, source.get(game))
+        if current == record and previous and previous != record:
+            old_file = Path(args.builds) / "builds" / game / (previous["sha512"] + ".arc")
+            _, old_version, _ = checked_body(old_file.read_bytes(), game)
+            if version <= old_version:
+                raise ValueError("release must increase the Store version")
+    return entries, output
