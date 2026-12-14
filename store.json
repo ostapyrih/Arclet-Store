@@ -11,12 +11,12 @@
   ],
   "published_builds": {
     "ardubreakout": {
-      "version": "0.1.0",
-      "sha512": "5a95597c56ad78a1652958a9085a5c3956ce613b205b7987311e8b9685bf72d3709c1328d2bf8cc3c7bee8f2b63e1d880186a08e776210a344588fb156b53019"
+      "version": "0.1.1",
+      "source": "games/ardubreakout"
     },
     "arduventure": {
-      "version": "1.0.1",
-      "sha512": "2def87ffabf7db005e82117a1b8f0a3bd569e907ded1b062f79e056d966d7393aebce4aa1d421dde148cf233f0fe5a8e6c01cf3f44302bbb76a7e74d01ca8c88"
+      "version": "1.0.2",
+      "source": "games/arduventure"
     }
   },
   "system_apps": [

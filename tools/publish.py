@@ -54,18 +54,45 @@ def main():
     if os.path.isdir(out):
         shutil.rmtree(out)
     import arccatalog
+    published = cfg.get("published_builds", {})
+    expected_abi = arcrelease.abi()
     with tempfile.TemporaryDirectory(prefix="arclet-reviewed-") as tmp:
+        work = Path(tmp)
         entries, packages = reviewed.prepare(
-            registry, sources, cfg.get("published_builds", {}), a, Path(tmp), arcrelease.sign)
+            registry, sources, published, a, work, arcrelease.sign)
         games = []
         for gid, (src, meta) in sources.items():
             if gid in packages:
                 continue
-            if gid not in cfg.get("system_apps", []) or meta.get("kind") != "system":
+            release = published.get(gid, {})
+            source = release.get("source")
+            if source:
+                build_src = Path(arclet, source).resolve()
+                if Path(arclet, "games").resolve() not in build_src.parents:
+                    sys.exit(f"publish: {gid}: expected source inside Arclet's games directory")
+            elif gid in cfg.get("system_apps", []) and meta.get("kind") == "system":
+                build_src = src
+            else:
                 sys.exit(f"publish: {gid}: expected a system app or a Developer Console build")
             print(f"publish: building {gid}", flush=True)
-            subprocess.run([os.path.join(arclet, "arclet"), "build", src], cwd=arclet, env=env, check=True)
-            games.append((src, os.path.join(arclet, "build", "games", gid + ".arc")))
+            package = Path(arclet, "build", "games", gid + ".arc")
+            package.unlink(missing_ok=True)
+            subprocess.run([os.path.join(arclet, "arclet"), "build", build_src], cwd=arclet, env=env, check=True)
+            if source:
+                arc = arccatalog.read_arc(package)
+                if (arc["id"] != gid or arc["author"] != meta.get("author") or arc.get("kind")
+                        or arc["version"] != release["version"] or arc["abi"] != expected_abi):
+                    sys.exit(f"publish: {gid}: rebuilt game does not match its Store release")
+                build_meta = json.loads((build_src / "game.json").read_text())
+                listing = work / gid
+                listing.mkdir()
+                if cover := meta.get("cover"):
+                    shutil.copyfile(src / cover, listing / Path(cover).name)
+                    meta = dict(meta, cover=Path(cover).name)
+                (listing / "game.json").write_text(json.dumps(dict(meta, min_system=build_meta["min_system"])))
+                packages[gid] = (listing, package)
+            else:
+                games.append((src, package))
         games += list(packages.values())
         arccatalog.make(out, key, cert, datetime.date.today().isoformat(), games, a.base_url)
         for game, (folder, _) in packages.items():

@@ -169,7 +169,7 @@ def prepare(registry, source, published, args, work, sign):
     private = Path(args.builds)
     output = {
         game: published_package(private, game, release, source[game])
-        for game, release in published.items() if game not in entries
+        for game, release in published.items() if game not in entries and "source" not in release
     }
     for game, record in entries.items():
         if record["game"] != game:

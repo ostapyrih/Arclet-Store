@@ -3,8 +3,8 @@
 The game catalogue of [Arclet](https://github.com/ostapyrih/Arclet), the open ESP32 game
 console. Consoles read it from GitHub Pages and install games over Wi-Fi (Arclet spec 7.1).
 
-- `store.json`: system app sources and the listing metadata and checksums for the two original
-  Store releases. Their already-signed packages come from the private Developer Console repository.
+- `store.json`: system app sources and the pinned versions and sources of the two original
+  Store games. CI rebuilds these two games from Arclet for the native ABI transition.
 - `motd.txt`: the message of the day used by the SDK's Online Clock example.
 - `tools/publish.py`: builds system apps, packages approved Developer Console uploads without
   rebuilding them, and writes the signed catalog and site.
