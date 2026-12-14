@@ -100,7 +100,7 @@ def materialize(record, private, work, key, cert, sign, original=None, published
     folder = work / game
     folder.mkdir()
     if original:
-        src, existing = original
+        _, existing = original
         if existing.get("kind", "game") != "game" or author != existing.get("author", ""):
             raise ValueError("existing Store attribution or app type does not match")
         previous_version = published["version"] if published else existing["version"]
@@ -110,11 +110,8 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         # The reviewed upload supplies the complete game; old per-arch files
         # belong to the previous version and must not be carried forward.
         meta.pop("per_arch_download", None)
-        if "cover" in meta:
-            cover = src / meta["cover"]
-            dest = folder / meta["cover"]
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(cover.read_bytes())
+        # A reviewed listing owns its cover; an empty slot removes it.
+        meta.pop("cover", None)
     if description_en or record["description"]:
         descriptions = dict(meta.get("description", {}))
         for lang, text in (("uk", record["description"]), ("en", description_en)):
