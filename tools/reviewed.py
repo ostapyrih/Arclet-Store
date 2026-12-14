@@ -20,7 +20,7 @@ SEGMENT = struct.Struct("<B3xHH6I")
 def checked_body(blob, game):
     magic, fmt, header, off, size, table, count, reserved = HEADER.unpack_from(blob)
     end = table + count * SEGMENT.size
-    if (magic != b"ACL0" or fmt or reserved or header != HEADER.size or off != header
+    if (magic != b"ACL0" or fmt or header != HEADER.size or off != header
             or size != 256 or table != off + size or not 1 <= count <= 4 or end > len(blob)):
         raise ValueError("invalid package layout")
     if (blob[off:off+8] != b"ARCM\0\0\0\1" or blob[off+48:off+76].rstrip(b"\0") != game.encode()
@@ -48,6 +48,11 @@ def checked_body(blob, game):
                 raise ValueError("invalid native entry point")
         else:
             raise ValueError("unknown architecture")
+    sessions = bool(struct.unpack_from("<I", blob, off+24)[0] & 256)
+    if sessions or reserved:
+        if (not sessions or reserved & 0xffff00f0 != 0x53010000 or not 1 <= (reserved >> 8 & 255) <= 32
+                or not reserved & 6 or bool(reserved & 4) != (128 in seen) or reserved & 8 and 128 not in seen):
+            raise ValueError("invalid sessions policy, rebuild with the current SDK")
     trailer = blob[end:]
     if len(native_abis) != 1 or not (
         not trailer or len(trailer) == 72 and trailer[:4] == b"ARSG"
@@ -135,6 +140,12 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         (folder / filename).write_bytes(data)
         if slot == "cover":
             meta["cover"] = filename
+    flags = HEADER.unpack_from(body)[-1]
+    meta.pop("sessions", None)
+    if flags:
+        meta.pop("world", None)
+        meta["sessions"] = dict(max_players=flags >> 8 & 255, player_create=bool(flags & 1),
+                                relay=bool(flags & 2), wasm=bool(flags & 4), save=bool(flags & 8))
     body += Path(cert).read_bytes() if cert else b""
     package = folder / (game + ".arc")
     package.write_bytes(body + sign(body, key))
@@ -151,6 +162,8 @@ def prepare(registry, source, published, args, work, sign):
         previous = entries.get(game)
         if previous and previous["id"] > current["id"]:
             raise ValueError("release has been superseded")
+        if previous and previous["id"] == current["id"] and previous != current:
+            raise ValueError("review snapshot changed during retry")
         entries[game] = current
     if not entries and not published:
         return {}, {}
