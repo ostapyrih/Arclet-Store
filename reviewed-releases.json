@@ -1,0 +1,18 @@
+{
+  "microcity": {
+    "assets": {
+      "cover": "1b40233af2fdbc1a5dc9100d9055807f4739c75a35db2feea11ec5d1cbd4f87a21d90fbadd454a97b4eb7e2d1fba184f5c7e1b3e9fa6c32851c63a59f324d4d7.png",
+      "screen1": "0fb742040ffbeb33fdf09d3771199ecadbc9d942b8edc455595e74395ff6c4bdd681f19463d6cac1c3ecd2f1689907451296358c59817d52906175b2f3bcb4ef.png",
+      "screen2": "75407b60e32b4987ecd904229a73209f4806e2aed8094765abaf4e53476ab599b2803931a5bdfac50d2867b727c58143946ce631b39f423f47bbe1d06acede14.png",
+      "screen3": "3476a9c1408bf7949c0aca72f50fa7fb9b780288fab969d4e3d9cf4f876fdaa76aa5f432b7d7e07497d8f0c11cb5d2b852b52f3b1a4c3bb8fce39ef439c330f7.png"
+    },
+    "description": "Побудуй маленьке місто: прокладай дороги й лінії електропередач, забудовуй квартали та керуй бюджетом. Неофіційний порт симулятора міста для Arduboy від Джеймса Говарда.\n\nОригінал (Джеймс Говард, GPL-3.0): https://github.com/jhhoward/MicroCity\nКод порту для Arclet (GPL-3.0): https://github.com/ostapyrih/Arclet/tree/863b2f1/games/microcity",
+    "description_en": "Build a tiny city: lay roads and power lines, zone neighborhoods, and manage the budget. An unofficial Arclet port of James Howard's Arduboy city simulator.\n\nOriginal (James Howard, GPL-3.0): https://github.com/jhhoward/MicroCity\nArclet port source (GPL-3.0): https://github.com/ostapyrih/Arclet/tree/863b2f1/games/microcity",
+    "game": "microcity",
+    "id": 3,
+    "publisher": "Thulaak",
+    "sha512": "25247a94d7bf987b6e64d2ed5d154ba6454b9c17e80def81c61eb066b7fcdd8432ab9623918f7e05b5bee9a6e88c7577fee6238d3303e3a5bcb4134f177cf417",
+    "title": "MicroCity",
+    "title_en": "MicroCity"
+  }
+}
