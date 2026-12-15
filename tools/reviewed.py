@@ -17,6 +17,32 @@ HEADER = struct.Struct("<4sHH5I")
 SEGMENT = struct.Struct("<B3xHH6I")
 
 
+# The slugs accepted by the Network Developer Console. Catalog labels are
+# localized by the storefront; the review stores the stable slug.
+GENRES = frozenset({
+    "action", "adventure", "arcade", "puzzle", "platformer", "rpg",
+    "racing", "simulation", "sports", "strategy", "other",
+})
+LEGACY_GENRES = {"microcity": "simulation", "tinydungeon": "rpg"}
+
+
+def review_genre(record):
+    if "genre" not in record:
+        return None  # frozen records from before categories were required
+    genre = record["genre"]
+    if not isinstance(genre, str) or genre not in GENRES:
+        raise ValueError("invalid reviewed Store category")
+    return genre
+
+
+def seed_legacy_genres(catalog):
+    # Do not edit frozen review records or overwrite an explicitly selected
+    # category. This also handles listing-only runs from an older Pages artifact.
+    for game in catalog["games"]:
+        if game.get("kind", "game") == "game" and not game.get("genre") and game["id"] in LEGACY_GENRES:
+            game["genre"] = LEGACY_GENRES[game["id"]]
+
+
 def checked_body(blob, game):
     magic, fmt, header, off, size, table, count, reserved = HEADER.unpack_from(blob)
     end = table + count * SEGMENT.size
@@ -94,6 +120,7 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         raise ValueError("invalid reviewed metadata")
     if len(title_en.encode()) > 96 or len(description_en.encode()) > 4000:
         raise ValueError("invalid reviewed translations")
+    genre = review_genre(record)
     _, blob = package_file(private, game, digest)
     body, version, author = checked_body(blob, game)
     meta = {"id": game, "name": {"en": title_en or record["title"], "uk": record["title"] or title_en}}
@@ -113,6 +140,8 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         # A reviewed listing owns its cover and icon; an empty slot removes it.
         meta.pop("cover", None)
         meta.pop("icon", None)
+    if genre is not None:
+        meta["genre"] = genre
     if description_en or record["description"]:
         descriptions = dict(meta.get("description", {}))
         for lang, text in (("uk", record["description"]), ("en", description_en)):

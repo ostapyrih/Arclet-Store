@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import reviewed
 
 PUBLIC = "/Arclet-Store/"
-METADATA = {"name", "description", "cover", "icon_base64", "screenshots", "listing_review_id"}
+METADATA = {"name", "description", "cover", "icon_base64", "screenshots", "genre", "listing_review_id"}
 
 
 def validate(record):
@@ -22,6 +22,7 @@ def validate(record):
                    for k, limit in (("title", 96), ("title_en", 96), ("description", 4000), ("description_en", 4000)))
             or not (record["title"] or record["title_en"])):
         raise ValueError("invalid listing review")
+    reviewed.review_genre(record)
     assets, remove = record.get("assets"), record.get("removed_assets")
     if (not isinstance(assets, dict) or set(assets) - reviewed.ASSET_SLOTS
             or any(not isinstance(v, str) or not reviewed.ASSET.fullmatch(v) for v in assets.values())
@@ -60,12 +61,14 @@ def effective_records(registry):
 
 
 def remember_media(registry, previous, record, last_build_review):
-    """Preserve prior listing-only media on a later full rebuild, without changing the new review itself."""
+    """Preserve inherited listing metadata without changing the new review itself."""
     saved = previous.get(record["game"])
     if not saved or saved["review"]["id"] <= last_build_review or saved["review"] == record:
         return
     old = saved["effective"]
     effective = registry[record["game"]]["effective"]
+    if "genre" not in effective and "genre" in old:
+        effective["genre"] = old["genre"]
     assets, remove = effective["assets"], effective["removed_assets"]
     for key in ("cover", "icon"):
         if key not in assets and key not in remove:
@@ -116,6 +119,8 @@ def overlay(catalog, records, private, site, encode_icon, base_url="", required=
         game["name"] = {"en": en or uk, "uk": uk or en}
         en, uk = record["description_en"], record["description"]
         game["description"] = {"en": en or uk, "uk": uk or en}
+        if (genre := reviewed.review_genre(record)) is not None:
+            game["genre"] = genre
         for slot, key in (("cover", "cover"), ("icon", "icon_base64")):
             if slot in images:
                 game[key] = images[slot]

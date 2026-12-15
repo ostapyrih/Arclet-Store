@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 import sys
 import tarfile
@@ -32,7 +33,7 @@ class ListingPublish(unittest.TestCase):
         def entry(path):
             return dict(url=path, size=len(self.used[path]), sha512=hashlib.sha512(self.used[path]).hexdigest())
         self.catalog = dict(date="2026-01-01", games=[dict(
-            id="tiny", name={"en":"Original"}, description={"en":"Old copy"}, version="1.0.0",
+            id="tiny", name={"en":"Original"}, description={"en":"Old copy"}, version="1.0.0", genre="rpg",
             review_id=7, build_sha512="a"*128, cover="games/tiny/cover.svg",
             icon_base64=base64.b64encode(bytes(256)).decode(), downloads={"esp32s3":entry("games/tiny-1.0.0-s3.arc")},
             **entry("games/tiny-1.0.0.arc"))])
@@ -70,6 +71,7 @@ class ListingPublish(unittest.TestCase):
                            removed_assets=[])
         self.registry = self.root / "reviewed-listings.json"
         (self.root / "store.json").write_text("{}")
+        shutil.copyfile(Path(publish.HERE, "favicon.svg"), self.root / "favicon.svg")
         self.archive = self.root / "artifact.tar"
         self.make_artifact()
 
@@ -91,6 +93,7 @@ class ListingPublish(unittest.TestCase):
         return out
 
     def test_listing_changes_only_metadata_and_retries(self):
+        self.record["genre"] = "adventure"
         site = self.publish()
         data = (site/"catalog.json").read_bytes()
         listing_reviews.verify_catalog(data,(site/"catalog.json.sig").read_bytes(),self.pub,self.verify)
@@ -99,6 +102,7 @@ class ListingPublish(unittest.TestCase):
         row = result["games"][0]
         self.assertEqual(row["listing_review_id"],11)
         self.assertEqual(row["name"]["en"],"New title")
+        self.assertEqual(row["genre"], "adventure")
         self.assertEqual(row["description"]["en"],"New copy")
         self.assertEqual(row["cover"],"games/tiny/cover.svg")
         self.assertNotEqual(row["icon_base64"],self.catalog["games"][0]["icon_base64"])
@@ -126,11 +130,31 @@ class ListingPublish(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"signature"):
             self.publish("bad-signature")
 
+    def test_historic_listing_retry_without_category_keeps_prior_choice(self):
+        self.record["genre"] = "simulation"
+        first = self.publish()
+        self.catalog = json.loads((first / "catalog.json").read_bytes())
+        self.make_artifact()
+        self.record["id"] += 1
+        self.record.pop("genre")
+        site = self.publish("second")
+        self.assertEqual(json.loads((site / "catalog.json").read_bytes())["games"][0]["genre"], "simulation")
+        saved = listing_reviews.registry_with(self.registry)["tiny"]
+        self.assertNotIn("genre", saved["review"])
+        self.assertEqual(saved["effective"]["genre"], "simulation")
+        self.assertEqual((self.publish("repeat") / "catalog.json").read_bytes(), (site / "catalog.json").read_bytes())
+
+    def test_invalid_category_is_rejected(self):
+        for value in ("RPG", "", None, 123, [], "unlisted"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "category"):
+                listing_reviews.validate(dict(self.record, genre=value))
+
     def test_removal_and_future_builds(self):
         self.record.update(assets={},removed_assets=["icon"])
         row=json.loads((self.publish()/"catalog.json").read_text())["games"][0]
         self.assertNotIn("icon_base64",row)
         self.assertIn("cover",row)
+        self.assertEqual(row["genre"], "rpg")
         records=listing_reviews.registry_with(self.registry)
         # A newer build release already contains its own reviewed listing.
         self.catalog["games"][0]["review_id"]=12

@@ -22,12 +22,15 @@ from pathlib import Path
 
 import reviewed
 import listing_reviews
+import legacy_icons
 
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 
-def write_site(out, catalog, key, cert, sign):
+def write_site(out, catalog, key, cert, sign, listings=None):
+    reviewed.seed_legacy_genres(catalog)
+    legacy_icons.seed(catalog, listings or {})
     data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
     Path(out, "catalog.json").write_bytes(data)
     Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + sign(data, key))
@@ -90,7 +93,7 @@ def main():
         if fields != listing_reviews.build_fields(catalog) or packages != listing_reviews.package_integrity(catalog, site):
             raise ValueError("listing-only publishing must not change any game package")
         catalog["date"] = datetime.date.today().isoformat()
-        write_site(out, catalog, key, cert, arcrelease.sign)
+        write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records))
         listing_registry.write_text(json.dumps(listing_records, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
                                     encoding="utf-8")
         return
@@ -174,7 +177,7 @@ def main():
             game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
     listing_reviews.overlay(catalog, listing_reviews.effective_records(listing_records), Path(a.builds) if a.builds else None,
                             Path(out), arccatalog.encode_icon, a.base_url)
-    write_site(out, catalog, key, cert, arcrelease.sign)
+    write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records))
     print(f"publish: {out}: {len(catalog['games'])} games")
     if os.environ.get("REVIEWED_RELEASE"):
         registry.write_text(json.dumps(entries, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
