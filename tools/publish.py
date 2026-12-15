@@ -35,8 +35,10 @@ def write_site(out, catalog, key, cert, sign):
         f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
         f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
         f"<td><a href=\"{html.escape(g['url'])}\">.arc</a></td></tr>" for g in catalog["games"] if g.get("kind") != "system")
+    shutil.copyfile(Path(HERE, "favicon.svg"), Path(out, "favicon.svg"))
     (Path(out) / "index.html").write_text(
         "<!DOCTYPE html><html lang=\"en\"><meta charset=utf-8><title>Arclet Store</title>"
+        '<link rel="icon" type="image/svg+xml" href="favicon.svg">'
         "<style>body{font:15px system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}"
         "td,th{padding:.3rem .6rem;text-align:left;border-bottom:1px solid #ddd}</style>"
         f"<h1>Arclet Store</h1><p>Games for <a href=\"https://github.com/ostapyrih/Arclet\">Arclet</a> consoles, "
