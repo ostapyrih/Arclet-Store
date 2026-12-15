@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+import catalog_v1
 import listing_reviews
 import publish
 
@@ -70,7 +71,7 @@ class ListingPublish(unittest.TestCase):
                            description="Новий опис", description_en="New copy", assets={"icon":self.media.name},
                            removed_assets=[])
         self.registry = self.root / "reviewed-listings.json"
-        (self.root / "store.json").write_text("{}")
+        (self.root / "store.json").write_text('{"catalog_mode": "dual"}')
         shutil.copyfile(Path(publish.HERE, "favicon.svg"), self.root / "favicon.svg")
         self.archive = self.root / "artifact.tar"
         self.make_artifact()
@@ -143,6 +144,37 @@ class ListingPublish(unittest.TestCase):
         self.assertNotIn("genre", saved["review"])
         self.assertEqual(saved["effective"]["genre"], "simulation")
         self.assertEqual((self.publish("repeat") / "catalog.json").read_bytes(), (site / "catalog.json").read_bytes())
+
+    def test_publish_v1_only_from_a_previous_v1_artifact(self):
+        first = self.publish()
+        decoded = catalog_v1.read(first, self.pub, self.verify)
+        self.assertEqual(decoded["games"][0]["listing_review_id"], 11)
+        # Promote a dual artifact to v1-only using the same metadata path;
+        # then exercise a second listing update with no legacy files at all.
+        self.base = first
+        self.catalog = decoded
+        self.make_artifact()
+        (self.root / "store.json").write_text('{"catalog_mode": "v1-only"}')
+        self.record["id"] = 12
+        self.record["genre"] = "strategy"
+        second = self.publish("v1-only")
+        self.assertFalse((second / "catalog.json").exists())
+        self.assertFalse((second / "catalog.json.sig").exists())
+        self.base = second
+        self.catalog = catalog_v1.read(second, self.pub, self.verify)
+        self.assertEqual(self.catalog["games"][0]["genre"], "strategy")
+        with tarfile.open(self.archive, "w") as archive:
+            for child in self.base.iterdir():
+                archive.add(child,arcname=child.name)
+        self.record["id"] = 13
+        self.record["title_en"] = "V1 only listing"
+        third = self.publish("next")
+        self.assertFalse((third / "catalog.json").exists())
+        result = catalog_v1.read(third, self.pub, self.verify)
+        self.assertEqual(result["games"][0]["name"]["en"], "V1 only listing")
+        self.assertEqual(listing_reviews.package_integrity(result, third),
+                         listing_reviews.package_integrity(decoded, first))
+        self.assertEqual(listing_reviews.build_fields(result), listing_reviews.build_fields(decoded))
 
     def test_invalid_category_is_rejected(self):
         for value in ("RPG", "", None, 123, [], "unlisted"):

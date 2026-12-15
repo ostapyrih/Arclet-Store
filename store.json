@@ -1,4 +1,5 @@
 {
+  "catalog_mode": "dual",
   "arclet": {
     "repo": "ostapyrih/Arclet",
     "ref": "main"

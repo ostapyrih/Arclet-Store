@@ -78,3 +78,58 @@ cd site && python3 -m http.server 8000
 
 The tools and workflow here: MIT. Each game keeps its own licence (in the catalog and on the
 game's page on the console).
+
+## Paginated catalog v1
+
+The online catalog starts at
+[`v1/index.json`](https://ostapyrih.github.io/Arclet-Store/v1/index.json).
+Every document is compact UTF-8 JSON with a detached `.sig` beside it,
+written with the same certified Store signing key as the packages. Verify the
+exact downloaded bytes and certificate before parsing or trusting any URLs.
+
+| Path from the Store root | Shape | Byte limit |
+| --- | --- | ---: |
+| `v1/index.json` | `{format:1,revision,date,pages,total}` | 1024 |
+| `v1/<revision>/pages/<page>.json` | `{format:1,revision,page,games:[summary,…]}` | 8192 |
+| `v1/<revision>/games/<id>.json` | `{format:1,revision,game:<full game record>}` | 16384 |
+| `v1/<revision>/system.json` | `{format:1,revision,games:[full system records]}` | 16384 |
+
+Read the index first and only request scoped documents under its 64 lowercase
+hexadecimal SHA-256 revision. The digest covers the sorted-key UTF-8 encoding
+of `{format:1,date,system,games}` with the full records and localized text, after
+the Store-root URLs are normalized. The curated public order is retained and
+the system records are sorted by ID. IDs must be unique across both groups.
+Pages are numbered from 1, use up to 8 games per page (possibly fewer to stay
+within the byte limit), and exclude the system entries. An empty public catalog
+has `pages=0,total=0`. Total public records are bounded at 4096 and system
+records at 8. Every scoped document repeats the revision; the page repeats its
+page number and the detail repeats the requested ID.
+
+Summaries include `id`, localized `name` and `description`, and the display,
+device-requirement and version fields. Optional fields include `cover`,
+`icon_base64`, `author`, `publisher`, `server` and `sessions:true` (hint only,
+not the session policy). Each summary description is at most 128 UTF-8 bytes
+per language; the full descriptions, screenshots, package hashes, per-board
+downloads and sessions are in the detail. Package URLs, cover images and
+screenshots use absolute URLs under `https://ostapyrih.github.io/Arclet-Store/`
+(or the HTTPS Store root explicitly selected with `--base-url`). External
+source-code links remain independent of the Store root.
+
+### Transition and listing-only publishes
+
+1. Deploy the publisher first with `"catalog_mode": "dual"` in `store.json`.
+   It emits v1 beside the legacy catalog only for migration. Current consumers
+   continue to work while the new consumers are released against v1.
+2. Once every supported Store consumer uses v1, change the setting to
+   `"catalog_mode": "v1-only"` and deploy again. This removes both old catalog
+   files; new consumers must not fall back to them. No offline catalog is added.
+3. On a listing-only run, the publisher can ingest a legacy-only signed Pages
+   artifact in dual mode. Once an artifact contains v1 it must verify the
+   index, all pages, system bundle, details, signatures and canonical revision;
+   a damaged v1 artifact cannot fall back to its legacy copy. In v1-only mode a
+   v1 artifact is required. Listing reviews preserve the original game files,
+   hashes, versions and board downloads; only signed metadata is updated.
+
+Each Pages artifact retains only the current v1 revision. If publishing changes
+the revision while a client is loading it, refetch the index before issuing
+requests under the new revision. Never mix revisions in one view.

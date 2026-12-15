@@ -41,10 +41,10 @@ class LegacyIcons(unittest.TestCase):
                 messages.append(data)
                 return b"signed"
 
-            publish.write_site(work, catalog, key=None, cert=None, sign=sign)
+            publish.write_site(work, catalog, key=None, cert=None, sign=sign, mode="dual")
             wire = (site / "catalog.json").read_bytes()
             out = json.loads(wire)
-            self.assertEqual(messages, [wire])
+            self.assertIn(wire, messages)
             self.assertEqual((site / "catalog.json.sig").read_bytes(), b"signed")
             self.assertEqual(listing_reviews.package_integrity(out, site), expected)
             self.assertEqual(listing_reviews.build_fields(out), build)

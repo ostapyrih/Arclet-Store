@@ -23,17 +23,27 @@ from pathlib import Path
 import reviewed
 import listing_reviews
 import legacy_icons
+import catalog_v1
 
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 
-def write_site(out, catalog, key, cert, sign, listings=None):
+def write_site(out, catalog, key, cert, sign, listings=None, *, mode="v1-only", public_base=catalog_v1.PUBLIC_BASE):
+    if mode not in ("dual", "v1-only"):
+        raise ValueError("catalog_mode must be dual or v1-only")
+    site = Path(out)
     reviewed.seed_legacy_genres(catalog)
     legacy_icons.seed(catalog, listings or {})
-    data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
-    Path(out, "catalog.json").write_bytes(data)
-    Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + sign(data, key))
+    certificate = Path(cert).read_bytes() if cert else b""
+    catalog_v1.write(site, catalog, key, certificate, sign, public_base)
+    if mode == "dual":
+        data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
+        (site / "catalog.json").write_bytes(data)
+        (site / "catalog.json.sig").write_bytes(certificate + sign(data, key))
+    else:
+        (site / "catalog.json").unlink(missing_ok=True)
+        (site / "catalog.json.sig").unlink(missing_ok=True)
     rows = "\n".join(
         f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
         f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
@@ -45,7 +55,7 @@ def write_site(out, catalog, key, cert, sign, listings=None):
         "<style>body{font:15px system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}"
         "td,th{padding:.3rem .6rem;text-align:left;border-bottom:1px solid #ddd}</style>"
         f"<h1>Arclet Store</h1><p>Games for <a href=\"https://github.com/ostapyrih/Arclet\">Arclet</a> consoles, "
-        f"updated {html.escape(catalog['date'])}. The console reads <a href=catalog.json>catalog.json</a>; "
+        f"updated {html.escape(catalog['date'])}. The console reads <a href=v1/index.json>the signed catalog index</a>; "
         "install from Store on the console.</p>"
         f"<table><tr><th>Game</th><th>Version</th><th>About</th><th></th></tr>{rows}</table>\n")
 
@@ -63,6 +73,10 @@ def main():
     out = os.path.abspath(a.out)
     key, cert = os.path.abspath(a.key), os.path.abspath(a.cert) if a.cert else None
     cfg = json.loads((Path(HERE) / "store.json").read_text(encoding="utf-8"))
+    mode = cfg.get("catalog_mode", "v1-only")
+    if mode not in ("dual", "v1-only"):
+        ap.error("catalog_mode must be dual or v1-only")
+    public_base = a.base_url.rstrip("/") + "/" if a.base_url else catalog_v1.PUBLIC_BASE
     sys.path.insert(0, os.path.join(arclet, "sdk", "tools"))
     import arcrelease
     import arccatalog
@@ -79,10 +93,8 @@ def main():
 
         site = Path(out)
         listing_reviews.extract_site(a.listing_base, site)
-        data = (site / "catalog.json").read_bytes()
         root = bytes.fromhex((Path(arclet) / "keys" / "project.pub").read_text().split()[0])
-        listing_reviews.verify_catalog(data, (site / "catalog.json.sig").read_bytes(), root, ed25519.verify)
-        catalog = json.loads(data)
+        catalog = catalog_v1.read(site, root, ed25519.verify, public_base, allow_legacy=mode == "dual")
         packages = listing_reviews.package_integrity(catalog, site)
         fields = listing_reviews.build_fields(catalog)
         last_build_review = next((g.get("review_id", 0) for g in catalog["games"] if g["id"] == listing["game"]), 0)
@@ -93,7 +105,8 @@ def main():
         if fields != listing_reviews.build_fields(catalog) or packages != listing_reviews.package_integrity(catalog, site):
             raise ValueError("listing-only publishing must not change any game package")
         catalog["date"] = datetime.date.today().isoformat()
-        write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records))
+        write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records),
+                   mode=mode, public_base=public_base)
         listing_registry.write_text(json.dumps(listing_records, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
                                     encoding="utf-8")
         return
@@ -103,6 +116,8 @@ def main():
     for g in cfg["games"]:
         src = Path(arclet, g[len("arclet:"):]) if g.startswith("arclet:") else Path(HERE, g)
         meta = json.loads((src / "game.json").read_text())
+        if meta["id"] in sources:
+            raise ValueError("duplicate Store source Game ID")
         sources[meta["id"]] = (src, meta)
 
     env = dict(os.environ, ARCLET_SIGN_KEY=key)
@@ -177,7 +192,8 @@ def main():
             game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
     listing_reviews.overlay(catalog, listing_reviews.effective_records(listing_records), Path(a.builds) if a.builds else None,
                             Path(out), arccatalog.encode_icon, a.base_url)
-    write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records))
+    write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records),
+                   mode=mode, public_base=public_base)
     print(f"publish: {out}: {len(catalog['games'])} games")
     if os.environ.get("REVIEWED_RELEASE"):
         registry.write_text(json.dumps(entries, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
