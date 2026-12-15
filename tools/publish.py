@@ -21,9 +21,28 @@ import tempfile
 from pathlib import Path
 
 import reviewed
+import listing_reviews
 
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
+
+
+def write_site(out, catalog, key, cert, sign):
+    data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
+    Path(out, "catalog.json").write_bytes(data)
+    Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + sign(data, key))
+    rows = "\n".join(
+        f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
+        f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
+        f"<td><a href=\"{html.escape(g['url'])}\">.arc</a></td></tr>" for g in catalog["games"] if g.get("kind") != "system")
+    (Path(out) / "index.html").write_text(
+        "<!DOCTYPE html><html lang=\"en\"><meta charset=utf-8><title>Arclet Store</title>"
+        "<style>body{font:15px system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}"
+        "td,th{padding:.3rem .6rem;text-align:left;border-bottom:1px solid #ddd}</style>"
+        f"<h1>Arclet Store</h1><p>Games for <a href=\"https://github.com/ostapyrih/Arclet\">Arclet</a> consoles, "
+        f"updated {html.escape(catalog['date'])}. The console reads <a href=catalog.json>catalog.json</a>; "
+        "install from Store on the console.</p>"
+        f"<table><tr><th>Game</th><th>Version</th><th>About</th><th></th></tr>{rows}</table>\n")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -33,13 +52,46 @@ def main():
     ap.add_argument("--cert")
     ap.add_argument("--base-url", default="")
     ap.add_argument("--builds", help="checkout of the private build repository")
+    ap.add_argument("--listing-base", help="tar artifact from the latest successful Pages deploy")
     a = ap.parse_args()
     arclet = os.path.abspath(a.arclet)
     out = os.path.abspath(a.out)
     key, cert = os.path.abspath(a.key), os.path.abspath(a.cert) if a.cert else None
-    cfg = json.load(open(os.path.join(HERE, "store.json")))
+    cfg = json.loads((Path(HERE) / "store.json").read_text(encoding="utf-8"))
     sys.path.insert(0, os.path.join(arclet, "sdk", "tools"))
     import arcrelease
+    import arccatalog
+
+    listing_registry = Path(HERE) / "reviewed-listings.json"
+    dispatch = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
+    listing = dispatch if dispatch and dispatch.get("kind") == "listing" else None
+    if bool(a.listing_base) != bool(listing):
+        ap.error("listing reviews require the last deployed artifact; regular builds must not use it")
+    previous_listings = listing_reviews.registry_with(listing_registry)
+    listing_records = listing_reviews.registry_with(listing_registry, listing)
+    if listing:
+        import ed25519
+
+        site = Path(out)
+        listing_reviews.extract_site(a.listing_base, site)
+        data = (site / "catalog.json").read_bytes()
+        root = bytes.fromhex((Path(arclet) / "keys" / "project.pub").read_text().split()[0])
+        listing_reviews.verify_catalog(data, (site / "catalog.json.sig").read_bytes(), root, ed25519.verify)
+        catalog = json.loads(data)
+        packages = listing_reviews.package_integrity(catalog, site)
+        fields = listing_reviews.build_fields(catalog)
+        last_build_review = next((g.get("review_id", 0) for g in catalog["games"] if g["id"] == listing["game"]), 0)
+        listing_reviews.remember_media(listing_records, previous_listings, listing, last_build_review)
+        listing_reviews.overlay(catalog, {listing["game"]: listing_records[listing["game"]]["effective"]},
+                                Path(a.builds) if a.builds else None, site, arccatalog.encode_icon,
+                                a.base_url, required=listing["game"])
+        if fields != listing_reviews.build_fields(catalog) or packages != listing_reviews.package_integrity(catalog, site):
+            raise ValueError("listing-only publishing must not change any game package")
+        catalog["date"] = datetime.date.today().isoformat()
+        write_site(out, catalog, key, cert, arcrelease.sign)
+        listing_registry.write_text(json.dumps(listing_records, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                                    encoding="utf-8")
+        return
 
     registry = Path(HERE) / "reviewed-releases.json"
     sources = {}
@@ -53,7 +105,6 @@ def main():
         env["ARCLET_SIGN_CERT"] = cert
     if os.path.isdir(out):
         shutil.rmtree(out)
-    import arccatalog
     published = cfg.get("published_builds", {})
     expected_abi = arcrelease.abi()
     with tempfile.TemporaryDirectory(prefix="arclet-reviewed-") as tmp:
@@ -119,21 +170,9 @@ def main():
         screenshots = sorted(Path(out, "games", gid).glob(reviewed.SCREENSHOT_GLOB))
         if 2 <= len(screenshots) <= 6:
             game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
-    data = (json.dumps(catalog, ensure_ascii=False, indent=1) + "\n").encode()
-    Path(out, "catalog.json").write_bytes(data)
-    Path(out, "catalog.json.sig").write_bytes((Path(cert).read_bytes() if cert else b"") + arcrelease.sign(data, key))
-    rows = "\n".join(
-        f"<tr><td>{html.escape(g['name']['en'])}</td><td>{html.escape(g['version'])}</td>"
-        f"<td>{html.escape(g.get('description', {}).get('en', ''))}</td>"
-        f"<td><a href=\"{html.escape(g['url'])}\">.arc</a></td></tr>" for g in catalog["games"] if g.get("kind") != "system")
-    open(os.path.join(out, "index.html"), "w").write(
-        "<!DOCTYPE html><html lang=\"en\"><meta charset=utf-8><title>Arclet Store</title>"
-        "<style>body{font:15px system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem}"
-        "td,th{padding:.3rem .6rem;text-align:left;border-bottom:1px solid #ddd}</style>"
-        f"<h1>Arclet Store</h1><p>Games for <a href=\"https://github.com/ostapyrih/Arclet\">Arclet</a> consoles, "
-        f"updated {html.escape(catalog['date'])}. The console reads <a href=catalog.json>catalog.json</a>; "
-        "install from Store on the console.</p>"
-        f"<table><tr><th>Game</th><th>Version</th><th>About</th><th></th></tr>{rows}</table>\n")
+    listing_reviews.overlay(catalog, listing_reviews.effective_records(listing_records), Path(a.builds) if a.builds else None,
+                            Path(out), arccatalog.encode_icon, a.base_url)
+    write_site(out, catalog, key, cert, arcrelease.sign)
     print(f"publish: {out}: {len(catalog['games'])} games")
     if os.environ.get("REVIEWED_RELEASE"):
         registry.write_text(json.dumps(entries, ensure_ascii=False, indent=2, sort_keys=True) + "\n")

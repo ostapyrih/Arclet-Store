@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,13 +47,39 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Select publishing mode
+        id: mode
+        env:
+          REVIEWED_RELEASE: ${{ inputs.release }}
+        run: |
+          python3 -c 'import json, os; release = json.loads(os.environ["REVIEWED_RELEASE"] or "{}"); print("listing=" + ("true" if release.get("kind") == "listing" else "false"))' >> "$GITHUB_OUTPUT"
+      - name: Download the last successful Pages build
+        if: steps.mode.outputs.listing == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow publish.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if ! [[ "$run" =~ ^[0-9]+$ ]]; then
+            echo "::error::No successful Store Pages deployment is available as a base."
+            exit 1
+          fi
+          gh run download "$run" --name github-pages --dir "$RUNNER_TEMP/previous-pages" || {
+            echo "::error::The last deployed artifact is unavailable. Restore the Store baseline before retrying."
+            exit 1
+          }
+          test -f "$RUNNER_TEMP/previous-pages/artifact.tar"
       - name: Cache PlatformIO
+        if: steps.mode.outputs.listing != 'true'
         uses: actions/cache@v4
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-arclet-toolchain-v1
       - name: Compilers (the firmware's toolchain)
+        if: steps.mode.outputs.listing != 'true'
         run: pip install platformio pillow && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
+      - name: Image tools for listing-only deployment
+        if: steps.mode.outputs.listing == 'true'
+        run: pip install pillow
       - name: Store key
         env:
           STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
@@ -67,11 +94,16 @@ jobs:
       - name: Build and sign
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
-        run: python3 tools/publish.py --arclet ../arclet --out site --builds private-builds --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
+        run: |
+          args=()
+          if [[ "${{ steps.mode.outputs.listing }}" == true ]]; then
+            args+=(--listing-base "$RUNNER_TEMP/previous-pages/artifact.tar")
+          fi
+          python3 tools/publish.py --arclet ../arclet --out site --builds private-builds --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert" "${args[@]}"
       - name: Record approved release
         if: inputs.release
         run: |
-          git add reviewed-releases.json
+          git add reviewed-releases.json reviewed-listings.json
           if ! git diff --cached --quiet; then
             git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record reviewed game release"
             git push origin HEAD:main
@@ -79,6 +111,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+          retention-days: 90
 
   deploy:
     needs: build

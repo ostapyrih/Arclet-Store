@@ -23,6 +23,29 @@ The Store listing tab also accepts a cover, an optional square game icon and scr
 The icon is published in the catalog as a 16×16 RGB332 image, embedded as base64 for
 launcher and web Store tiles. Existing listings keep their original author and license.
 
+## Listing-only publishing
+
+The Developer Console sends an approved snapshot with `kind: "listing"`.
+The same Publish workflow restores the latest **successful** Pages artifact,
+verifies its signed catalog and every primary/per-chip package hash, then signs
+a new catalog after changing only that game's listing metadata. It skips
+PlatformIO entirely. Its signed `listing_review_id` is separate from the
+existing build review ID and digest. The listing registry re-applies that
+snapshot on future full builds until a newer reviewed release supersedes it.
+
+Roll out the Store workflow first, then update Network and apply migration 029.
+Pages artifacts are retained for 90 days. The listing-only job fails closed if
+the latest successfully deployed artifact has expired or cannot be verified;
+it never falls back to an older deployment or rebuilds binaries. An operator
+must refresh the baseline in a normal authorized Store deploy before retrying.
+A failed listing deploy leaves the preceding Pages release intact.
+
+To test locally with synthetic signed packages:
+
+```bash
+ARCLET_SDK=../Arclet python3 -m unittest discover -s tools -p 'test_listing_reviews.py'
+```
+
 ## Signing
 
 Consoles trust a game and the catalog only when they are signed by the Arclet project key or by
