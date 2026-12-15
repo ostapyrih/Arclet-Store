@@ -12,7 +12,7 @@ ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,26}")
 HASH = re.compile(r"[a-f0-9]{128}")
 ASSET = re.compile(r"([a-f0-9]{128})\.(png|jpeg)")
 SCREENSHOT_GLOB = "screen[1-6].*"
-ASSET_SLOTS = {"cover"} | {f"screen{i}" for i in range(1, 7)}
+ASSET_SLOTS = {"cover", "icon"} | {f"screen{i}" for i in range(1, 7)}
 HEADER = struct.Struct("<4sHH5I")
 SEGMENT = struct.Struct("<B3xHH6I")
 
@@ -110,8 +110,9 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         # The reviewed upload supplies the complete game; old per-arch files
         # belong to the previous version and must not be carried forward.
         meta.pop("per_arch_download", None)
-        # A reviewed listing owns its cover; an empty slot removes it.
+        # A reviewed listing owns its cover and icon; an empty slot removes it.
         meta.pop("cover", None)
+        meta.pop("icon", None)
     if description_en or record["description"]:
         descriptions = dict(meta.get("description", {}))
         for lang, text in (("uk", record["description"]), ("en", description_en)):
@@ -137,6 +138,8 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         (folder / filename).write_bytes(data)
         if slot == "cover":
             meta["cover"] = filename
+        elif slot == "icon":
+            meta["icon"] = filename
     flags = HEADER.unpack_from(body)[-1]
     meta.pop("sessions", None)
     if flags:

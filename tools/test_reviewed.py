@@ -1,4 +1,5 @@
 """Run after building sdk/examples/session-lab in the sibling Arclet checkout."""
+import base64
 import hashlib
 import json
 import os
@@ -24,11 +25,17 @@ class Reviewed(unittest.TestCase):
         game = meta["id"]
         digest = hashlib.sha512(blob).hexdigest()
         record = dict(id=1,game=game,sha512=digest,title="Demo",description="")
+        icon = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4z8AAAAMBAQD3A0FDAAAAAElFTkSuQmCC")
+        icon_name = hashlib.sha512(icon).hexdigest()+".png"
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             arc=root/"builds"/game/(digest+".arc")
             arc.parent.mkdir(parents=True)
             arc.write_bytes(blob)
+            assets=root/"assets"/game
+            assets.mkdir(parents=True)
+            (assets/icon_name).write_bytes(icon)
+            record["assets"] = {"icon": icon_name}
             args=SimpleNamespace(key=sdk/"keys/dev.key",cert=None,builds=root)
             registry=root/"approved.json"
             def publish(item):
@@ -37,6 +44,9 @@ class Reviewed(unittest.TestCase):
                     folder,package=packages[game]
                     entry=arccatalog.entry(folder,package,"",work)
                     self.assertEqual(entry["sessions"],meta["sessions"])
+                    self.assertEqual(base64.b64decode(entry["icon_base64"]),bytes([0xE0])*256)
+                    self.assertEqual(json.loads((folder/"game.json").read_text())["icon"],"icon.png")
+                    self.assertEqual((folder/"icon.png").read_bytes(),icon)
                     self.assertEqual(package.read_bytes()[:-72],reviewed.checked_body(blob,game)[0])
                     registry.write_text(json.dumps(records))
                     return entry["sha512"]
@@ -51,6 +61,18 @@ class Reviewed(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish(dict(record,id=2))
             self.assertEqual(registry.read_bytes(),approved)
+
+            # A reviewed listing owns its cover and icon, so absent slots remove old ones.
+            arc.write_bytes(blob)
+            existing = dict(meta,version="0.3.0",cover="old.png",icon="old.png",kind="game")
+            with tempfile.TemporaryDirectory() as work:
+                (folder,package),version = reviewed.materialize(
+                    dict(record,assets={}),root,Path(work),sdk/"keys/dev.key",None,
+                    arcrelease.sign,original=(Path("."),existing))
+                stored=json.loads((folder/"game.json").read_text())
+                self.assertNotIn("cover",stored)
+                self.assertNotIn("icon",stored)
+                self.assertEqual(version,(0,4,0))
 
 
 if __name__=="__main__":

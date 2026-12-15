@@ -19,8 +19,9 @@ Create a project in the [Developer Console](https://arclet.ostapyrih.com/develop
 English listing, upload an `.arc`, and submit it for review. Publishing after review writes the
 approved build and listing to the catalog. Raise the package version to ship an update.
 
-The Store listing tab also accepts a cover and screenshots. Existing listings keep their
-original author and license.
+The Store listing tab also accepts a cover, an optional square game icon and screenshots.
+The icon is published in the catalog as a 16×16 RGB332 image, embedded as base64 for
+launcher and web Store tiles. Existing listings keep their original author and license.
 
 ## Signing
 

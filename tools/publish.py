@@ -89,6 +89,9 @@ def main():
                 if cover := meta.get("cover"):
                     shutil.copyfile(src / cover, listing / Path(cover).name)
                     meta = dict(meta, cover=Path(cover).name)
+                if icon := meta.get("icon"):
+                    shutil.copyfile(src / icon, listing / Path(icon).name)
+                    meta = dict(meta, icon=Path(icon).name)
                 (listing / "game.json").write_text(json.dumps(dict(meta, min_system=build_meta["min_system"])))
                 packages[gid] = (listing, package)
             else:

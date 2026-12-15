@@ -52,7 +52,7 @@ jobs:
           path: ~/.platformio
           key: pio-${{ runner.os }}-arclet-toolchain-v1
       - name: Compilers (the firmware's toolchain)
-        run: pip install platformio && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
+        run: pip install platformio pillow && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
       - name: Store key
         env:
           STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
