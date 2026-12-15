@@ -14,5 +14,20 @@
     "sha512": "25247a94d7bf987b6e64d2ed5d154ba6454b9c17e80def81c61eb066b7fcdd8432ab9623918f7e05b5bee9a6e88c7577fee6238d3303e3a5bcb4134f177cf417",
     "title": "MicroCity",
     "title_en": "MicroCity"
+  },
+  "tinydungeon": {
+    "assets": {
+      "cover": "e6da56b0e5ca7eb2c35c97d3258623767e0c630870902718daceb27bb86e67fe5a30367c69253728367879c7f3a6d77348f95ddaecec59af5c4f7255997b84f4.png",
+      "screen1": "9fab0c929c6a35b0244602af37f5a63f2857d98e6adf87e3d867f65ef0dbc2882ab9878b3263a784c74aeb143fd9adfffc93f0802cd59d18a64de43eae2e8204.png",
+      "screen2": "dd05cc73578515f9020c12864725cba8d75e44b558c22cd186e28eb6174fce26c02f611b9a52f88942114a27eea096c604cb2c6d82554721762ecfc07317ae08.png"
+    },
+    "description": "Підземелля від першої особи: досліджуй лабіринти 16×16, бийся з монстрами, відкривай скрині й шукай Фонтан Життя. Оригінальна гра — Sven B (Lorandil). Потрібна Arclet OS 0.1.28 або новіша.\n\nОригінал (MIT): https://github.com/Lorandil/TinyDungeon\nКод порту й ліцензія MIT: https://github.com/ostapyrih/Arclet/tree/87d4b498a2154638f5d9d70ced82fd5f3e6805c1/games/tinydungeon",
+    "description_en": "A first-person dungeon crawler: explore 16×16 mazes, fight monsters, open chests and find the Fountain of Life. Original game by Sven B (Lorandil). Requires Arclet OS 0.1.28 or newer.\n\nOriginal (MIT): https://github.com/Lorandil/TinyDungeon\nArclet port and MIT notice: https://github.com/ostapyrih/Arclet/tree/87d4b498a2154638f5d9d70ced82fd5f3e6805c1/games/tinydungeon",
+    "game": "tinydungeon",
+    "id": 5,
+    "publisher": "Thulaak",
+    "sha512": "f6431334b867fa7166741f9a077c6db9c2b2d3833cc09cbcf2c344a6b38d985dfde5967d7a150c0c3bce444cac73a6d1b39c30cd36db713d828abbc23f338f31",
+    "title": "Tiny Dungeon",
+    "title_en": "Tiny Dungeon"
   }
 }
