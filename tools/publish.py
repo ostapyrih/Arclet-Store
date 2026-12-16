@@ -29,10 +29,26 @@ HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 
+def add_store_covers(site, catalog, public_base):
+    """Supply Store artwork only when a game has no publisher cover."""
+    covers = {cover.stem: cover for cover in (Path(HERE) / "covers").glob("*.svg")}
+    for game in catalog["games"]:
+        cover = covers.get(game["id"])
+        # An explicit review, including a cover removal, takes precedence.
+        if not cover or game.get("cover") or game.get("listing_review_id"):
+            continue
+        rel = Path("games", cover.stem, "store-cover.svg")
+        dest = site / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cover, dest)
+        game["cover"] = public_base + rel.as_posix()
+
+
 def write_site(out, catalog, key, cert, sign, listings=None, *, mode="v1-only", public_base=catalog_v1.PUBLIC_BASE):
     if mode not in ("dual", "v1-only"):
         raise ValueError("catalog_mode must be dual or v1-only")
     site = Path(out)
+    add_store_covers(site, catalog, public_base)
     reviewed.seed_legacy_genres(catalog)
     legacy_icons.seed(catalog, listings or {})
     certificate = Path(cert).read_bytes() if cert else b""

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320" role="img" aria-labelledby="title">
+  <title id="title">Arduventure, unofficial Arclet port</title>
+  <defs>
+    <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%"><stop stop-color="#142d33"/><stop offset="1" stop-color="#0b151e"/></linearGradient>
+  </defs>
+  <rect width="640" height="320" fill="url(#sky)"/>
+  <g shape-rendering="crispEdges">
+    <path d="M0 204h44v-24h42v-38h34v-22h34v46h36v42h37v112H0zm640 0h-44v-24h-42v-38h-34v-22h-34v46h-36v42h-37v112h227z" fill="#16292d"/>
+    <path d="M0 246h60v-20h58v-22h49v24h52v30h55v62H0zm640 0h-60v-20h-58v-22h-49v24h-52v30h-55v62h274z" fill="#1c3937"/>
+    <path d="M153 320h334l-48-36h-51l-35-25h-67l-34 25h-51z" fill="#2b4640"/>
+    <path d="M309 62h22v12h9v16h8v51h-14v19h-28v-19h-14V90h8V74h9z" fill="#a9cdb6"/>
+    <path d="M316 67h9v70h-9z" fill="#e1f4d0"/>
+    <path d="M278 129h84v12h-29v24h-26v-24h-29z" fill="#d2a35d"/>
+    <path d="M313 158h14v18h-14z" fill="#aa713c"/>
+    <path d="M261 90h8v8h-8zm112 0h8v8h-8zm-132 57h6v6h-6zm152 0h6v6h-6zm-186-43h5v5h-5zm226 0h5v5h-5z" fill="#bad5a3"/>
+  </g>
+  <text x="320" y="221" text-anchor="middle" fill="#eaf4d3" font-family="monospace" font-size="52" font-weight="bold" letter-spacing="2">ARDUVENTURE</text>
+  <text x="320" y="253" text-anchor="middle" fill="#d0a76a" font-family="monospace" font-size="14" letter-spacing="3">UNOFFICIAL ARCLET PORT</text>
+</svg>
