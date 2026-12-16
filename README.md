@@ -1,29 +1,51 @@
 # Arclet Store
 
-The game catalogue of [Arclet](https://github.com/ostapyrih/Arclet), the open ESP32 game
-console. Consoles read it from GitHub Pages and install games over Wi-Fi (Arclet spec 7.1).
+[Browse games](https://arclet.ostapyrih.com/) · [Submit a game](https://arclet.ostapyrih.com/developer/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS & SDK](https://github.com/ostapyrih/Arclet) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
 
-- `store.json`: system app sources and the pinned versions and sources of the two original
-  Store games. CI rebuilds these two games from Arclet for the native ABI transition.
-- `motd.txt`: the message of the day used by the SDK's Online Clock example.
-- `tools/publish.py`: builds system apps, packages approved Developer Console uploads without
-  rebuilding them, and writes the signed catalog and site.
-- `.github/workflows/publish.yml`: runs that on every push to `main` and deploys to Pages:
-  `https://ostapyrih.github.io/Arclet-Store/catalog.json`, the console's default store address.
+Arclet Store publishes the **signed game catalog and installable packages**
+for Arclet ESP32 handhelds. The Python publisher runs in GitHub Actions and
+writes static files to GitHub Pages. Consoles can download games over Wi-Fi
+without running a catalog server.
 
-Everything is static files: no server of our own.
+The web storefront, sign-in, device queues and Developer Console live in
+[Arclet Network](https://github.com/ostapyrih/Arclet-Network). This repository
+takes over after review: it turns approved builds and listings into a release
+that clients can verify.
 
-## Adding a game
+## Publish a game
 
-Create a project in the [Developer Console](https://arclet.ostapyrih.com/developer/), fill in its
-English listing, upload an `.arc`, and submit it for review. Publishing after review writes the
-approved build and listing to the catalog. Raise the package version to ship an update.
+1. Build an `.arc` package with the [Arclet SDK](https://github.com/ostapyrih/Arclet).
+2. Create a project in the [Developer Console](https://arclet.ostapyrih.com/developer/).
+   Save the English listing, select a category and add a cover and 2–6 distinct
+   screenshots. A Ukrainian translation and square game icon are optional.
+3. Upload the package and submit it for review. A reviewer can publish the
+   approved package and listing together. Increase the package version for
+   each new build release.
 
-The Store listing tab also accepts a cover, an optional square game icon and screenshots.
-The icon is published in the catalog as a 16×16 RGB332 image, embedded as base64 for
-launcher and web Store tiles. Existing listings keep their original author and license.
+**Only changing the listing?** Save your changes under **Store listing** and
+submit the listing for review. Published games do not need a new build or
+version for a category, text or artwork change. Existing credits and licenses
+stay intact. Icons are embedded as base64-encoded 16×16 RGB332 images for the
+launcher and web Store.
 
-## Listing-only publishing
+## How publishing works
+
+[Publish](.github/workflows/publish.yml) runs on pushes to `main` and accepts
+approved releases through a workflow dispatch. It reads the SDK reference,
+system apps and pinned game versions from [store.json](store.json).
+
+| Input | What the publisher does |
+| --- | --- |
+| System apps and pinned sources | Builds the Store and Java ME apps and rebuilds ArduBreakout and Arduventure from Arclet sources for the native ABI transition. |
+| [Reviewed builds](reviewed-releases.json) | Packages approved Developer Console uploads without rebuilding them. |
+| [Reviewed listings](reviewed-listings.json) | Applies approved metadata to the matching game without replacing its binaries. |
+
+[tools/publish.py](tools/publish.py) writes the signed site. The current
+`dual` setting publishes both the [paginated index](https://ostapyrih.github.io/Arclet-Store/v1/index.json)
+and the [legacy catalog](https://ostapyrih.github.io/Arclet-Store/catalog.json).
+[motd.txt](motd.txt) supplies the SDK Online Clock example.
+
+### Listing-only publishing
 
 The Developer Console sends an approved snapshot with `kind: "listing"`.
 The same Publish workflow restores the latest **successful** Pages artifact,
@@ -40,44 +62,60 @@ it never falls back to an older deployment or rebuilds binaries. An operator
 must refresh the baseline in a normal authorized Store deploy before retrying.
 A failed listing deploy leaves the preceding Pages release intact.
 
-To test locally with synthetic signed packages:
+## Test locally
 
-```bash
+For a quick check, use Python 3.12 with Pillow and a sibling Arclet SDK
+checkout. These tests use synthetic signed packages and need no production
+keys, private builds or deployment access:
+
+```sh
+git clone https://github.com/ostapyrih/Arclet-Store.git
+git clone https://github.com/ostapyrih/Arclet.git
+cd Arclet-Store
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install Pillow
 ARCLET_SDK=../Arclet python3 -m unittest discover -s tools -p 'test_listing_reviews.py'
 ```
 
-## Signing
+For a full local publish, maintainers also need the firmware toolchain
+(see [Publish](.github/workflows/publish.yml)), the private builds checkout
+and a development key. Use a disposable output directory: the publisher
+**replaces** its contents. A console built with `ARCLET_DEV_MODE=1` trusts
+the matching local development key.
+
+```sh
+python3 ../Arclet/sdk/tools/arckeys.py dev
+python3 tools/publish.py --arclet ../Arclet --out site --key ../Arclet/keys/dev.key --builds ../Arclet-Builds
+cd site && python3 -m http.server 8000
+```
+
+For a development client that supports the legacy URL override, enter
+`#http://<computer-IP>:8000/catalog.json` on its serial console. Serving the
+files locally does not redirect v1 package URLs: use `--base-url` with an
+HTTPS Store root for an independent v1 deployment.
+
+## Signing and CI access
+
+Set the repository variable `ARCLET_BUILD_REPO` to the private builds repository
+and the secret `ARCLET_BUILD_READ_KEY` to its read-only SSH key. Enable GitHub
+Pages deployment via Actions. Never commit private keys.
 
 Consoles trust a game and the catalog only when they are signed by the Arclet project key or by
 a key the project key vouched for. The project key stays offline; CI signs with the store's own
 key and a certificate for it:
 
 ```bash
-# in the Arclet repository, once, offline
+# In the Arclet checkout, offline. Only create a project key for a NEW trust root.
 python3 sdk/tools/arckeys.py new project            # keys/project.key (secret) + keys/project.pub (commit)
 python3 sdk/tools/arckeys.py publisher store        # keys/publishers/store.key
 python3 sdk/tools/arckeys.py cert keys/project.key keys/publishers/store.pub store keys/publishers/store.cert
-# here
+# In the Store checkout with GitHub CLI authenticated, transfer only the Store key and certificate.
 gh secret set ARCLET_STORE_KEY < ../Arclet/keys/publishers/store.key
 base64 < ../Arclet/keys/publishers/store.cert | gh secret set ARCLET_STORE_CERT
 ```
 
 Until both secrets are set, the publish workflow stops with an error.
-
-## Testing on a developer build
-
-A console built with `ARCLET_DEV_MODE=1` also trusts your own `keys/dev.key`:
-
-```bash
-python3 tools/publish.py --arclet ../Arclet --out site --key ../Arclet/keys/dev.key --builds ../Arclet-Builds
-cd site && python3 -m http.server 8000
-# on the console's serial console: #http://<this computer's IP>:8000/catalog.json
-```
-
-## Licence
-
-The tools and workflow here: MIT. Each game keeps its own licence (in the catalog and on the
-game's page on the console).
 
 ## Paginated catalog v1
 
@@ -133,3 +171,8 @@ source-code links remain independent of the Store root.
 Each Pages artifact retains only the current v1 revision. If publishing changes
 the revision while a client is loading it, refetch the index before issuing
 requests under the new revision. Never mix revisions in one view.
+
+## License
+
+The publishing tools and workflow use the [MIT License](LICENSE). Each game
+keeps its own license, shown in its catalog entry and on its console page.
