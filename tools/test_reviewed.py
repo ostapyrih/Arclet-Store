@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 import reviewed
 
-sdk = Path(__file__).resolve().parents[2] / "Arclet"
+sdk = Path(os.environ.get("ARCLET_STORE_TEST_ARCLET", Path(__file__).resolve().parents[2] / "Arclet"))
 tools = sdk / "os/tools"
 modern = (tools / "arccatalog.py").is_file()
 sys.path.insert(0, str(tools if modern else sdk / "sdk/tools"))
@@ -27,7 +27,8 @@ class Reviewed(unittest.TestCase):
         meta = json.loads((fixtures/"session-lab/game.json").read_text())
         game = meta["id"]
         digest = hashlib.sha512(blob).hexdigest()
-        record = dict(id=1,game=game,sha512=digest,title="Demo",description="")
+        record = dict(id=1,game=game,sha512=digest,title="Demo",description="",
+                      compatibility=reviewed.checked_body(blob,game)[3])
         icon = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4z8AAAAMBAQD3A0FDAAAAAElFTkSuQmCC")
         icon_name = hashlib.sha512(icon).hexdigest()+".png"
         with tempfile.TemporaryDirectory() as tmp:
@@ -41,9 +42,13 @@ class Reviewed(unittest.TestCase):
             record["assets"] = {"icon": icon_name}
             args=SimpleNamespace(key=sdk/"keys/dev.key",cert=None,builds=root)
             registry=root/"approved.json"
+            public = {}
             def publish(item):
                 with patch.dict(os.environ,REVIEWED_RELEASE=json.dumps(item)), tempfile.TemporaryDirectory() as work:
-                    records,packages=reviewed.prepare(registry,{}, {},args,Path(work),arcrelease.sign)
+                    records,packages=reviewed.prepare(registry,{}, {},args,Path(work),arcrelease.sign,public)
+                    if game not in packages:
+                        self.assertEqual(records[game], item)
+                        return public[game]["sha512"]
                     folder,package=packages[game]
                     entry=arccatalog.entry(folder,package,"",work)
                     self.assertEqual(entry["sessions"],meta["sessions"])
@@ -51,6 +56,8 @@ class Reviewed(unittest.TestCase):
                     self.assertEqual(json.loads((folder/"game.json").read_text())["icon"],"icon.png")
                     self.assertEqual((folder/"icon.png").read_bytes(),icon)
                     self.assertEqual(package.read_bytes()[:-72],reviewed.checked_body(blob,game)[0])
+                    reviewed.annotate_catalog_game(entry, item)
+                    public[game] = entry
                     registry.write_text(json.dumps(records))
                     return entry["sha512"]
 

@@ -14,6 +14,7 @@ import datetime
 import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,7 @@ import reviewed
 import listing_reviews
 import legacy_icons
 import catalog_v1
+import published_baseline
 
 HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -118,15 +120,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arclet", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--key", required=True)
+    ap.add_argument("--key")
     ap.add_argument("--cert")
     ap.add_argument("--base-url", default="")
     ap.add_argument("--builds", help="checkout of the private build repository")
     ap.add_argument("--listing-base", help="tar artifact from the latest successful Pages deploy")
+    ap.add_argument("--published-base", help="verified signed Pages tar, for an offline full or catalog-only publish")
+    ap.add_argument("--catalog-v1-only", action="store_true", help="carry unchanged signed Pages into a v1-only output")
+
     a = ap.parse_args()
     arclet = os.path.abspath(a.arclet)
     out = os.path.abspath(a.out)
-    key, cert = os.path.abspath(a.key), os.path.abspath(a.cert) if a.cert else None
+    key = os.path.abspath(a.key) if a.key else None
+    cert = os.path.abspath(a.cert) if a.cert else None
     cfg = json.loads((Path(HERE) / "store.json").read_text(encoding="utf-8"))
     mode = cfg.get("catalog_mode", "v1-only")
     if mode not in ("dual", "v1-only"):
@@ -135,23 +141,52 @@ def main():
     os_tools = Path(arclet, "os", "tools")
     old_tools = Path(arclet, "sdk", "tools")
     sys.path.insert(0, str(os_tools if (os_tools / "arccatalog.py").is_file() else old_tools))
-    import arcrelease
-    import arccatalog
-
     listing_registry = Path(HERE) / "reviewed-listings.json"
     dispatch = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
     listing = dispatch if dispatch and dispatch.get("kind") == "listing" else None
-    if bool(a.listing_base) != bool(listing):
-        ap.error("listing reviews require the last deployed artifact; regular builds must not use it")
+    replay_revision = cfg.get("catalog_replay_revision")
+    if replay_revision is not None and (not isinstance(replay_revision, str)
+                                        or not re.fullmatch(r"[0-9a-f]{64}", replay_revision)):
+        ap.error("catalog_replay_revision must be a signed v1 revision (64 lowercase hexadecimal characters)")
+    if a.catalog_v1_only or replay_revision:
+        if mode != "v1-only" or dispatch or a.listing_base:
+            ap.error("catalog-only conversion requires catalog_mode v1-only and no release dispatch")
+        import ed25519
+        root = bytes.fromhex((Path(arclet) / "keys" / "project.pub").read_text().split()[0])
+        destination = Path(out)
+        if destination.exists():
+            ap.error("catalog-only conversion requires a fresh output directory")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".store-replay-", dir=destination.parent) as temp:
+            site = Path(temp) / "site"
+            published_baseline.restore(a.published_base, site, root, ed25519.verify, public_base, site_shell=True)
+            revision = json.loads((site / "v1/index.json").read_bytes())["revision"]
+            if replay_revision and revision != replay_revision:
+                ap.error(f"verified Store revision {revision} does not match the waiting cutover {replay_revision}")
+            published_baseline.convert_to_v1(site)
+            site.rename(destination)
+        print(f"Replayed signed Store revision {revision} without signing.")
+        return
+    if not key:
+        ap.error("--key is required to sign a full or listing publish")
+    import arcrelease
+    import arccatalog
+    if a.published_base and listing:
+        ap.error("use --listing-base for an offline listing publish")
+    if a.listing_base and not listing:
+        ap.error("--listing-base is only for a listing dispatch")
     previous_listings = listing_reviews.registry_with(listing_registry)
     listing_records = listing_reviews.registry_with(listing_registry, listing)
     if listing:
         import ed25519
 
         site = Path(out)
-        listing_reviews.extract_site(a.listing_base, site)
         root = bytes.fromhex((Path(arclet) / "keys" / "project.pub").read_text().split()[0])
-        catalog = catalog_v1.read(site, root, ed25519.verify, public_base, allow_legacy=mode == "dual")
+        if a.listing_base and mode == "dual":
+            listing_reviews.extract_site(a.listing_base, site)
+            catalog = catalog_v1.read(site, root, ed25519.verify, public_base, allow_legacy=True)
+        else:
+            catalog = published_baseline.restore(a.listing_base, site, root, ed25519.verify, public_base, site_shell=True)
         packages = listing_reviews.package_integrity(catalog, site)
         fields = listing_reviews.build_fields(catalog)
         last_build_review = next((g.get("review_id", 0) for g in catalog["games"] if g["id"] == listing["game"]), 0)
@@ -180,75 +215,66 @@ def main():
     env = dict(os.environ, ARCLET_SIGN_KEY=key)
     if cert:
         env["ARCLET_SIGN_CERT"] = cert
-    if os.path.isdir(out):
-        shutil.rmtree(out)
     published = cfg.get("published_builds", {})
-    expected_abi = arcrelease.abi()
     with tempfile.TemporaryDirectory(prefix="arclet-reviewed-") as tmp:
         work = Path(tmp)
-        entries, packages = reviewed.prepare(
-            registry, sources, published, a, work, arcrelease.sign)
+        import ed25519
+        root = bytes.fromhex((Path(arclet) / "keys" / "project.pub").read_text().split()[0])
+        previous_site = work / "frozen-pages"
+        previous = published_baseline.restore(a.published_base, previous_site, root, ed25519.verify, public_base)
+        frozen = {row["id"]: row for row in previous["games"] if row.get("kind") != "system"}
+        entries, packages = reviewed.prepare(registry, sources, published, a, work, arcrelease.sign, frozen)
         games = []
         for gid, (src, meta) in sources.items():
-            if gid in packages:
+            if gid in packages or gid in frozen:
                 continue
-            release = published.get(gid, {})
-            source = release.get("source")
-            if source:
-                build_src = Path(arclet, source).resolve()
-                if Path(arclet, "games").resolve() not in build_src.parents:
-                    sys.exit(f"publish: {gid}: expected source inside Arclet's games directory")
-            elif gid in cfg.get("system_apps", []) and meta.get("kind") == "system":
-                build_src = src
-            else:
+            if gid not in cfg.get("system_apps", []) or meta.get("kind") != "system":
                 sys.exit(f"publish: {gid}: expected a system app or a Developer Console build")
             print(f"publish: building {gid}", flush=True)
             package = Path(arclet, "build", "games", gid + ".arc")
             package.unlink(missing_ok=True)
-            subprocess.run([os.path.join(arclet, "arclet"), "build", build_src], cwd=arclet, env=env, check=True)
-            if source:
-                arc = arccatalog.read_arc(package)
-                if (arc["id"] != gid or arc["author"] != meta.get("author") or arc.get("kind")
-                        or arc["version"] != release["version"] or arc["abi"] != expected_abi):
-                    sys.exit(f"publish: {gid}: rebuilt game does not match its Store release")
-                build_meta = json.loads((build_src / "game.json").read_text())
-                listing = work / gid
-                listing.mkdir()
-                if cover := meta.get("cover"):
-                    shutil.copyfile(src / cover, listing / Path(cover).name)
-                    meta = dict(meta, cover=Path(cover).name)
-                if icon := meta.get("icon"):
-                    shutil.copyfile(src / icon, listing / Path(icon).name)
-                    meta = dict(meta, icon=Path(icon).name)
-                (listing / "game.json").write_text(json.dumps(dict(meta, min_system=build_meta["min_system"])))
-                packages[gid] = (listing, package)
-            else:
-                games.append((src, package))
+            subprocess.run([os.path.join(arclet, "arclet"), "build", src], cwd=arclet, env=env, check=True)
+            games.append((src, package))
+        if os.path.isdir(out):
+            shutil.rmtree(out)
+        replaced = set(packages)
         games += list(packages.values())
         arccatalog.make(out, key, cert, datetime.date.today().isoformat(), games, a.base_url)
+        # arccatalog initializes the output games folder. Keep any freshly
+        # emitted package/media, then carry forward other verified files.
+        def copy_frozen(source, target):
+            if not Path(target).exists():
+                shutil.copyfile(source, target)
+        shutil.copytree(previous_site / "games", Path(out, "games"),
+                        dirs_exist_ok=True, copy_function=copy_frozen)
+        new_screenshots = {}
         for game, (folder, _) in packages.items():
-            if game not in entries:
-                folder = Path(HERE, "screenshots", game)
-            for image in folder.glob(reviewed.SCREENSHOT_GLOB):
+            new_screenshots[game] = []
+            for image in sorted(folder.glob(reviewed.SCREENSHOT_GLOB)):
                 dest = Path(out, "games", game, image.name)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(image, dest)
+                new_screenshots[game].append(dest)
     shutil.copy(os.path.join(HERE, "motd.txt"), os.path.join(out, "motd.txt"))
 
     catalog = json.load(open(os.path.join(out, "catalog.json")))
+    catalog["games"].extend(row for game, row in frozen.items() if game not in replaced)
     prefix = a.base_url.rstrip("/") + "/" if a.base_url else ""
     for game in catalog["games"]:
         gid = game["id"]
+        if gid in frozen and gid not in replaced:
+            continue
         if record := entries.get(gid):
             reviewed.annotate_catalog_game(game, record)
         publisher = entries.get(gid, {}).get("publisher")
         if publisher or gid in cfg.get("published_builds", {}):
             game["publisher"] = publisher or "Arclet Store"
-        screenshots = sorted(Path(out, "games", gid).glob(reviewed.SCREENSHOT_GLOB))
+        screenshots = new_screenshots.get(gid, [])
         if 2 <= len(screenshots) <= 6:
             game["screenshots"] = [prefix + str(image.relative_to(out)) for image in screenshots]
     listing_reviews.overlay(catalog, listing_reviews.effective_records(listing_records), Path(a.builds) if a.builds else None,
                             Path(out), arccatalog.encode_icon, a.base_url)
+    listing_reviews.package_integrity(catalog, Path(out))
     write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records),
                    mode=mode, public_base=public_base)
     print(f"publish: {out}: {len(catalog['games'])} games")

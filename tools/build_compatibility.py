@@ -9,10 +9,8 @@ BUTTONS = ("up", "down", "left", "right", "a", "b", "x", "y", "l1", "r1", "l2", 
 FEATURES = ("audio", "net", "sd", "rumble", "local", "match", "server", "world", "sessions")
 DISPLAYS = ("mono", "color")
 # Keep in lockstep with Network; this is a payload contract, not compiler trust.
-SUPPORTED_SDK = {
-    (0, 1, 2): ((0, 1, 36), (0, 1)),
-    (0, 1, 3): ((0, 1, 36), (0, 1)),  # Game SDK from SDK Manager v0.1.4.
-}
+CURRENT_SDK = (0, 1, 3)  # Game SDK from SDK Manager v0.1.4.
+SDK_FLOOR, SDK_ABI = (0, 1, 36), (0, 1)
 
 
 def names(mask, labels):
@@ -22,7 +20,7 @@ def names(mask, labels):
 def read(blob, manifest, end, abi):
     """Return original body extent plus metadata, retaining legacy envelopes."""
     if blob[end:end + 4] != b"ACMP":
-        return end, None
+        raise ValueError("new releases require SDK 0.1.3 compatibility metadata")
     if len(blob) < end + C_BYTES or struct.unpack_from("<HH", blob, end + 4) != (1, C_BYTES):
         raise ValueError("invalid build compatibility record")
     sdk = struct.unpack_from("<HHH", blob, end + 8)
@@ -35,12 +33,11 @@ def read(blob, manifest, end, abi):
         raise ValueError("missing or invalid minimum Arclet OS version")
     if not any(floor) or max(floor) > 255 or floor > minimum or flags != int(minimum > floor):
         raise ValueError("invalid minimum Arclet OS version or compatibility floor")
-    if sdk not in SUPPORTED_SDK:
-        raise ValueError("unsupported pinned SDK version")
-    sdk_floor, sdk_abi = SUPPORTED_SDK[sdk]
-    if abi != sdk_abi:
+    if sdk != CURRENT_SDK:
+        raise ValueError("new releases require Arclet SDK 0.1.3")
+    if abi != SDK_ABI:
         raise ValueError("package ABI does not match the pinned SDK version")
-    if floor < sdk_floor:
+    if floor < SDK_FLOOR:
         raise ValueError("minimum Arclet OS compatibility floor is too low for the pinned SDK version")
     if hashlib.sha256(blob[:end + 28]).digest() != blob[end + 28:end + C_BYTES]:
         raise ValueError("build compatibility does not match package bytes")

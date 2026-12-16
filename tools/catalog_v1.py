@@ -196,20 +196,23 @@ def unique_key_pairs(pairs):
 def read(site, root, verify, public_base=PUBLIC_BASE, *, allow_legacy=False):
     """Read a deployed artifact for republishing; not a consumer fallback."""
     site = Path(site)
-    directory = site / "v1"
-    if not directory.exists():
+    if not (site / "v1").exists():
         if not allow_legacy:
             raise ValueError("a deployed v1 catalog is required")
         data = read_limited(site / "catalog.json", 512 * 1024)
         listing_reviews.verify_catalog(data, read_limited(site / "catalog.json.sig", 200), root, verify)
         return json.loads(data, object_pairs_hook=unique_key_pairs)
+    return read_documents(lambda name, limit: read_limited(site / name, limit), root, verify, public_base)
 
+
+def read_documents(fetch, root, verify, public_base=PUBLIC_BASE):
+    """Verify one complete v1 revision, whether read from disk or durable Pages."""
     actual = {}
 
     def signed(path, limit):
-        dest = directory / path
-        data = read_limited(dest, limit)
-        listing_reviews.verify_catalog(data, read_limited(dest.with_suffix(".json.sig"), 200), root, verify)
+        data = fetch("v1/" + path, limit)
+        sig = fetch("v1/" + path + ".sig", 200)
+        listing_reviews.verify_catalog(data, sig, root, verify)
         obj = json.loads(data, object_pairs_hook=unique_key_pairs)
         if not isinstance(obj, dict) or type(obj.get("format")) is not int or obj["format"] != FORMAT:
             raise ValueError("unexpected catalog document format")

@@ -104,17 +104,6 @@ def package_file(private, game, digest):
     return file, blob
 
 
-def published_package(private, game, release, original):
-    """Use the already signed package from the public Store for the initial release."""
-    src, meta = original
-    file, blob = package_file(private, game, release["sha512"])
-    _, version, author, _ = checked_body(blob, game)
-    if (meta.get("kind", "game") != "game" or meta.get("author") != author
-            or ".".join(map(str, version)) != release["version"]):
-        raise ValueError("original Store build does not match the listing")
-    return src, file
-
-
 def materialize(record, private, work, key, cert, sign, original=None, published=None):
     game, digest = record["game"], record["sha512"]
     if not ID.fullmatch(game) or not HASH.fullmatch(digest) or type(record["id"]) is not int or record["id"] < 1:
@@ -199,10 +188,18 @@ def annotate_catalog_game(game, record):
         game["compatibility"] = compatibility
 
 
-def prepare(registry, source, published, args, work, sign):
+def matches_public_review(record, row):
+    return (row is not None and row.get("kind") != "system"
+            and record.get("game") == row.get("id")
+            and record.get("id") == row.get("review_id")
+            and record.get("sha512") == row.get("build_sha512")
+            and record.get("compatibility") == row.get("compatibility"))
+
+
+def prepare(registry, source, published, args, work, sign, frozen=None):
     entries = json.loads(registry.read_text()) if registry.exists() else {}
     current = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
-    previous = None
+    frozen = frozen or {}
     if current:
         game = current["game"]
         previous = entries.get(game)
@@ -210,24 +207,26 @@ def prepare(registry, source, published, args, work, sign):
             raise ValueError("release has been superseded")
         if previous and previous["id"] == current["id"] and previous != current:
             raise ValueError("review snapshot changed during retry")
+        if matches_public_review(current, frozen.get(game)) and previous != current:
+            raise ValueError("a retry must match the frozen review registry")
         entries[game] = current
-    if not entries and not published:
-        return {}, {}
-    if not args.builds:
-        raise ValueError("private build checkout is required")
-    private = Path(args.builds)
-    output = {
-        game: published_package(private, game, release, source[game])
-        for game, release in published.items() if game not in entries and "source" not in release
-    }
+    output = {}
     for game, record in entries.items():
         if record["game"] != game:
             raise ValueError("registry Game ID mismatch")
+        if matches_public_review(record, frozen.get(game)):
+            continue  # reuse signed bytes; do not read or re-sign this private artifact
+        if not current or current != record:
+            raise ValueError("a reviewed release is missing from signed Pages; recover it or dispatch its review explicitly")
+        if not args.builds:
+            raise ValueError("private build checkout is required")
         output[game], version = materialize(
-            record, private, work, args.key, args.cert, sign, source.get(game), published.get(game))
-        if current == record and previous and previous != record:
-            old_file = Path(args.builds) / "builds" / game / (previous["sha512"] + ".arc")
-            _, old_version, _, _ = checked_body(old_file.read_bytes(), game)
-            if version <= old_version:
-                raise ValueError("release must increase the Store version")
+            record, Path(args.builds), work, args.key, args.cert, sign, source.get(game), frozen.get(game))
+        if game in frozen and version <= tuple(map(int, frozen[game]["version"].split("."))):
+            raise ValueError("release must increase the Store version")
+    for game, release in published.items():
+        # Bootstrap records are also existing games, never future SDK inputs.
+        if game not in output and (game not in frozen or
+                (game not in entries and frozen[game]["version"] != release["version"])):
+            raise ValueError("a bundled published release is missing from signed Pages")
     return entries, output

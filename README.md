@@ -155,26 +155,38 @@ screenshots use absolute URLs under `https://ostapyrih.github.io/Arclet-Store/`
 (or the HTTPS Store root explicitly selected with `--base-url`). External
 source-code links remain independent of the Store root.
 
-### Transition and listing-only publishes
+### Transition and preserving published builds
 
-1. Deploy the publisher first with `"catalog_mode": "dual"` in `store.json`.
-   It emits v1 beside the legacy catalog only for migration. Current consumers
-   continue to work while the new consumers are released against v1.
-2. Once every supported Store consumer uses v1, change the setting to
-   `"catalog_mode": "v1-only"` and deploy again. This removes both old catalog
-   files; new consumers must not fall back to them. No offline catalog is added.
-3. On a listing-only run, the publisher can ingest a legacy-only signed Pages
-   artifact in dual mode. Once an artifact contains v1 it must verify the
-   index, all pages, system bundle, details, signatures and canonical revision;
-   a damaged v1 artifact cannot fall back to its legacy copy. In v1-only mode a
-   v1 artifact is required. Listing reviews preserve the original game files,
-   hashes, versions and board downloads; only signed metadata is updated.
+Keep `catalog_mode: dual` until the Network registry, website and supported
+firmware can all read v1. Older firmware that only knows `catalog.json` loses
+Store access at the cutover; installed games and saves remain unchanged.
 
-Each Pages artifact retains only the current v1 revision. If publishing changes
-the revision while a client is loading it, refetch the index before issuing
-requests under the new revision. Never mix revisions in one view.
+1. Verify and record the current public v1 revision. On main, set
+   `catalog_mode: v1-only` and set `catalog_replay_revision` to that exact
+   verified revision in the same commit, **without** `[skip ci]`. The
+   unchanged Pages workflow runs on this push. Wait for it before any further
+   push or reviewed-release dispatch; the workflow checks out the latest main.
+2. With the pin set, the publisher restores the current signed Pages revision
+   and checks every listed package hash. It refuses to deploy if the verified
+   revision differs from the pin. It writes only the signed v1 site: no build
+   or signing key is read by this mode, and no catalog byte, review ID, or
+   archive is modified. After checking Pages and the legacy endpoint 404s,
+   remove only `catalog_replay_revision` in a `[skip ci]` commit. Keep
+   `catalog_mode: v1-only` so future publishes are normal v1-only releases.
+   The unchanged CI may still prepare its ordinary toolchain and secrets.
+3. Full and listing-only publishes restore the durable, signed Pages snapshot.
+   A full publish reuses the already published package and metadata for each
+   matching review ID and build digest. Only a new approved build is read
+   from private storage and must target game SDK 0.1.3. No retired SDK is
+   needed to publish or edit an existing listing.
+4. An unavailable or inconsistent signed baseline fails closed; the current
+   site remains live. Recover with a verified signed Pages tar using
+   `--published-base` (full or catalog-only) or `--listing-base` (listing-only).
+   Restore the last verified deployment to roll back, rather than introducing
+   a client fallback. Never replace a missing prior package with a rebuild.
 
-## License
-
-The publishing tools and workflow use the [MIT License](LICENSE). Each game
-keeps its own license, shown in its catalog entry and on its console page.
+Archives are verified the same way as live Pages: index, pages, details, system
+bundle, revision, signed metadata and package digests. The existing listing
+workflow still downloads its last successful Pages artifact before calling this
+tool, so an expired artifact requires a fresh successful Store deployment
+before retrying a listing-only dispatch.

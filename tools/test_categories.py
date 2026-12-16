@@ -21,16 +21,21 @@ class Categories(unittest.TestCase):
         start = table + reviewed.SEGMENT.size
         header = reviewed.HEADER.pack(b"ACL0", 0, reviewed.HEADER.size, reviewed.HEADER.size,
                                       len(manifest), table, 1, 0)
-        segment = reviewed.SEGMENT.pack(2, 1, 0, start, 4, 0, 0, 0, 0)
+        segment = reviewed.SEGMENT.pack(2, 0, 1, start, 4, 0, 0, 0, 0)
+        manifest[13] = 3
         body = header + manifest + segment + b"code"
-        digest = hashlib.sha512(body).hexdigest()
-        record = dict(id=1, game=game, sha512=digest, title="Tiny", description="")
+        body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, 3, 0, 1, 36, 0, 1, 36, 0)
+        body += hashlib.sha256(body).digest()
+        original_signed = body + b"ARSG" + bytes(68)
+        digest = hashlib.sha512(original_signed).hexdigest()
+        record = dict(id=1, game=game, sha512=digest, title="Tiny", description="",
+                      compatibility=reviewed.checked_body(original_signed, game)[3])
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             private = root / "private"
             upload = private / "builds" / game / (digest + ".arc")
             upload.parent.mkdir(parents=True)
-            upload.write_bytes(body)
+            upload.write_bytes(original_signed)
             for i, genre in enumerate(("platformer", None)):
                 with self.subTest(genre=genre):
                     folder = root / str(i)

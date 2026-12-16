@@ -9,7 +9,7 @@ import unittest
 import reviewed
 
 
-def fixture(sdk_patch=2, abi_minor=1, floor_patch=36):
+def fixture(sdk_patch=3, abi_minor=1, floor_patch=36):
     body = bytearray(320)
     reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0)
     struct.pack_into("<4sHHIBBBBIIII", body, 28, b"ARCM", 0, 256, 0x010000, 1, 3, 2, 4,
@@ -22,7 +22,7 @@ def fixture(sdk_patch=2, abi_minor=1, floor_patch=36):
 
 
 expected = dict(
-    sdk_version="0.1.2", min_system="0.1.37", min_system_floor="0.1.36", display=["mono", "color"],
+    sdk_version="0.1.3", min_system="0.1.37", min_system_floor="0.1.36", display=["mono", "color"],
     requires=dict(buttons=["a"], features=["audio"], axes=2), uses=dict(buttons=["b"], features=["net"], axes=4),
 )
 
@@ -62,14 +62,14 @@ class StoreBuildCompatibility(unittest.TestCase):
                 reviewed.materialize(record, root, root, None, None, sign)
 
     def test_package_sdk_registry(self):
-        for sdk in (2, 3):
-            with self.subTest(sdk=sdk):
-                actual = reviewed.checked_body(fixture(sdk_patch=sdk), "test-game")[3]
-                self.assertEqual(actual, dict(expected, sdk_version=f"0.1.{sdk}"))
+        actual = reviewed.checked_body(fixture(), "test-game")[3]
+        self.assertEqual(actual, expected)
+        with self.assertRaisesRegex(ValueError, "require Arclet SDK 0.1.3"):
+            reviewed.checked_body(fixture(sdk_patch=2), "test-game")
         for changes, error in [
             (dict(sdk_patch=3, abi_minor=2), "ABI does not match"),
             (dict(sdk_patch=3, floor_patch=35), "floor is too low"),
-            (dict(sdk_patch=4), "unsupported pinned SDK"),
+            (dict(sdk_patch=4), "require Arclet SDK 0.1.3"),
         ]:
             with self.subTest(changes=changes):
                 with self.assertRaisesRegex(ValueError, error):
@@ -78,7 +78,8 @@ class StoreBuildCompatibility(unittest.TestCase):
     def test_legacy_and_tamper(self):
         blob = fixture()
         legacy = blob[:320] + blob[-72:]
-        self.assertIsNone(reviewed.checked_body(legacy, "test-game")[3])
+        with self.assertRaisesRegex(ValueError, "compatibility metadata"):
+            reviewed.checked_body(legacy, "test-game")
         for bad in (blob[:-72], blob[:324], blob + b"extra", blob[:316] + b"X" + blob[317:]):
             with self.assertRaises(ValueError):
                 reviewed.checked_body(bad, "test-game")
