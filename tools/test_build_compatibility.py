@@ -9,14 +9,14 @@ import unittest
 import reviewed
 
 
-def fixture():
+def fixture(sdk_patch=2, abi_minor=1, floor_patch=36):
     body = bytearray(320)
     reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0)
     struct.pack_into("<4sHHIBBBBIIII", body, 28, b"ARCM", 0, 256, 0x010000, 1, 3, 2, 4,
                      16, 48, 1, 3)
     body[76:85] = b"test-game"
-    reviewed.SEGMENT.pack_into(body, 284, 2, 0, 1, 316, 4, 0, 0, 0, 0)
-    body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, 2, 0, 1, 37, 0, 1, 36, 1)
+    reviewed.SEGMENT.pack_into(body, 284, 2, 0, abi_minor, 316, 4, 0, 0, 0, 0)
+    body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, sdk_patch, 0, 1, 37, 0, 1, floor_patch, 1)
     body += hashlib.sha256(body).digest()
     return bytes(body) + b"ARSG" + bytes(68)
 
@@ -60,6 +60,20 @@ class StoreBuildCompatibility(unittest.TestCase):
             path.write_bytes(fixture()[:-1])
             with self.assertRaisesRegex(ValueError, "build hash mismatch"):
                 reviewed.materialize(record, root, root, None, None, sign)
+
+    def test_package_sdk_registry(self):
+        for sdk in (2, 3):
+            with self.subTest(sdk=sdk):
+                actual = reviewed.checked_body(fixture(sdk_patch=sdk), "test-game")[3]
+                self.assertEqual(actual, dict(expected, sdk_version=f"0.1.{sdk}"))
+        for changes, error in [
+            (dict(sdk_patch=3, abi_minor=2), "ABI does not match"),
+            (dict(sdk_patch=3, floor_patch=35), "floor is too low"),
+            (dict(sdk_patch=4), "unsupported pinned SDK"),
+        ]:
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, error):
+                    reviewed.checked_body(fixture(**changes), "test-game")
 
     def test_legacy_and_tamper(self):
         blob = fixture()

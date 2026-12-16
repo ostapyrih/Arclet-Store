@@ -9,7 +9,10 @@ BUTTONS = ("up", "down", "left", "right", "a", "b", "x", "y", "l1", "r1", "l2", 
 FEATURES = ("audio", "net", "sd", "rumble", "local", "match", "server", "world", "sessions")
 DISPLAYS = ("mono", "color")
 # Keep in lockstep with Network; this is a payload contract, not compiler trust.
-SUPPORTED_SDK = {(0, 1, 2): ((0, 1, 36), (0, 1))}
+SUPPORTED_SDK = {
+    (0, 1, 2): ((0, 1, 36), (0, 1)),
+    (0, 1, 3): ((0, 1, 36), (0, 1)),  # Game SDK from SDK Manager v0.1.4.
+}
 
 
 def names(mask, labels):
