@@ -50,7 +50,7 @@ jobs:
       - name: Prepare pinned Arclet toolchain
         run: |
           cd ../arclet
-          if test -f vendor/arclet-toolchain.lock.json; then
+          if test -f toolchain.lock.json || test -f vendor/arclet-toolchain.lock.json; then
             ./arclet bootstrap-toolchain
           fi
       - name: Select publishing mode

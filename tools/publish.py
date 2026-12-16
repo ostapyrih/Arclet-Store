@@ -132,7 +132,9 @@ def main():
     if mode not in ("dual", "v1-only"):
         ap.error("catalog_mode must be dual or v1-only")
     public_base = a.base_url.rstrip("/") + "/" if a.base_url else catalog_v1.PUBLIC_BASE
-    sys.path.insert(0, os.path.join(arclet, "sdk", "tools"))
+    os_tools = Path(arclet, "os", "tools")
+    old_tools = Path(arclet, "sdk", "tools")
+    sys.path.insert(0, str(os_tools if (os_tools / "arccatalog.py").is_file() else old_tools))
     import arcrelease
     import arccatalog
 

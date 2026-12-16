@@ -20,7 +20,10 @@ import publish
 SDK = Path(os.environ.get("ARCLET_SDK", "../Arclet")).resolve()
 
 
-@unittest.skipUnless((SDK / "sdk/tools/ed25519.py").is_file(), "set ARCLET_SDK to an Arclet checkout")
+TOOLS = "os/tools" if (SDK / "os/tools/arccatalog.py").is_file() else "sdk/tools"
+
+
+@unittest.skipUnless((SDK / TOOLS / "ed25519.py").is_file(), "set ARCLET_SDK to an Arclet checkout")
 class ListingPublish(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -39,11 +42,11 @@ class ListingPublish(unittest.TestCase):
             icon_base64=base64.b64encode(bytes(256)).decode(), downloads={"esp32s3":entry("games/tiny-1.0.0-s3.arc")},
             **entry("games/tiny-1.0.0.arc"))])
         self.sdk = self.root / "sdk"
-        (self.sdk / "sdk").mkdir(parents=True)
-        (self.sdk / "sdk/tools").symlink_to(SDK / "sdk/tools", target_is_directory=True)
+        (self.sdk / TOOLS).parent.mkdir(parents=True)
+        (self.sdk / TOOLS).symlink_to(SDK / TOOLS, target_is_directory=True)
         (self.sdk / "keys").mkdir()
-        sys.path.insert(0, str(SDK / "sdk/tools"))
-        self.addCleanup(sys.path.remove, str(SDK / "sdk/tools"))
+        sys.path.insert(0, str(SDK / TOOLS))
+        self.addCleanup(sys.path.remove, str(SDK / TOOLS))
         import arckeys
         import arcrelease
         import ed25519

@@ -75,7 +75,7 @@ cd Arclet-Store
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install Pillow
-(cd ../Arclet && if test -f vendor/arclet-toolchain.lock.json; then ./arclet bootstrap-toolchain; fi)
+(cd ../Arclet && if test -f toolchain.lock.json || test -f vendor/arclet-toolchain.lock.json; then ./arclet bootstrap-toolchain; fi)
 ARCLET_SDK=../Arclet python3 -m unittest discover -s tools -p 'test_listing_reviews.py'
 ```
 
@@ -86,8 +86,8 @@ and a development key. Use a disposable output directory: the publisher
 the matching local development key.
 
 ```sh
-(cd ../Arclet && if test -f vendor/arclet-toolchain.lock.json; then ./arclet bootstrap-toolchain; fi)
-python3 ../Arclet/sdk/tools/arckeys.py dev
+(cd ../Arclet && if test -f toolchain.lock.json || test -f vendor/arclet-toolchain.lock.json; then ./arclet bootstrap-toolchain; fi)
+python3 ../Arclet/os/tools/arckeys.py dev
 python3 tools/publish.py --arclet ../Arclet --out site --key ../Arclet/keys/dev.key --builds ../Arclet-Builds
 cd site && python3 -m http.server 8000
 ```
@@ -109,9 +109,9 @@ key and a certificate for it:
 
 ```bash
 # In the Arclet checkout, offline. Only create a project key for a NEW trust root.
-python3 sdk/tools/arckeys.py new project            # keys/project.key (secret) + keys/project.pub (commit)
-python3 sdk/tools/arckeys.py publisher store        # keys/publishers/store.key
-python3 sdk/tools/arckeys.py cert keys/project.key keys/publishers/store.pub store keys/publishers/store.cert
+python3 os/tools/arckeys.py new project            # keys/project.key (secret) + keys/project.pub (commit)
+python3 os/tools/arckeys.py publisher store        # keys/publishers/store.key
+python3 os/tools/arckeys.py cert keys/project.key keys/publishers/store.pub store keys/publishers/store.cert
 # In the Store checkout with GitHub CLI authenticated, transfer only the Store key and certificate.
 gh secret set ARCLET_STORE_KEY < ../Arclet/keys/publishers/store.key
 base64 < ../Arclet/keys/publishers/store.cert | gh secret set ARCLET_STORE_CERT

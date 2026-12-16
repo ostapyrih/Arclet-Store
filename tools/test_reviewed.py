@@ -1,4 +1,4 @@
-"""Run after building sdk/examples/session-lab in the sibling Arclet checkout."""
+"""Run after building Session Lab from the pinned SDK in the sibling Arclet checkout."""
 import base64
 import hashlib
 import json
@@ -13,7 +13,10 @@ from unittest.mock import patch
 import reviewed
 
 sdk = Path(__file__).resolve().parents[2] / "Arclet"
-sys.path.insert(0,str(sdk/"sdk/tools"))
+tools = sdk / "os/tools"
+modern = (tools / "arccatalog.py").is_file()
+sys.path.insert(0, str(tools if modern else sdk / "sdk/tools"))
+fixtures = sdk / ("build/toolchain/sdk/sdk/examples" if modern else "sdk/examples")
 import arccatalog
 import arcrelease
 
@@ -21,7 +24,7 @@ import arcrelease
 class Reviewed(unittest.TestCase):
     def test_policy_and_retry(self):
         blob = (sdk/"build/games/session-lab.arc").read_bytes()
-        meta = json.loads((sdk/"sdk/examples/session-lab/game.json").read_text())
+        meta = json.loads((fixtures/"session-lab/game.json").read_text())
         game = meta["id"]
         digest = hashlib.sha512(blob).hexdigest()
         record = dict(id=1,game=game,sha512=digest,title="Demo",description="")
