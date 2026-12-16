@@ -1,6 +1,6 @@
 # Arclet Store
 
-[Browse games](https://arclet.ostapyrih.com/) · [Submit a game](https://arclet.ostapyrih.com/developer/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS & SDK](https://github.com/ostapyrih/Arclet) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
+[Browse games](https://arclet.ostapyrih.com/store/) · [Submit a game](https://arclet.ostapyrih.com/developer/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS](https://github.com/ostapyrih/Arclet) · [Developer docs](https://ostapyrih.github.io/Arclet-Docs/) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
 
 Arclet Store publishes the **signed game catalog and installable packages**
 for Arclet ESP32 handhelds. The Python publisher runs in GitHub Actions and
@@ -14,7 +14,7 @@ that clients can verify.
 
 ## Publish a game
 
-1. Build an `.arc` package with the [Arclet SDK](https://github.com/ostapyrih/Arclet).
+1. Build an `.arc` package with the [Arclet SDK and CLI](https://ostapyrih.github.io/Arclet-Docs/start/).
 2. Create a project in the [Developer Console](https://arclet.ostapyrih.com/developer/).
    Save the English listing, select a category and add a cover and 2–6 distinct
    screenshots. A Ukrainian translation and square game icon are optional.
@@ -64,8 +64,8 @@ A failed listing deploy leaves the preceding Pages release intact.
 
 ## Test locally
 
-For a quick check, use Python 3.12 with Pillow and a sibling Arclet SDK
-checkout. These tests use synthetic signed packages and need no production
+For a quick check, use Python 3.12 with Pillow and a sibling
+[Arclet](https://github.com/ostapyrih/Arclet) checkout, which supplies the SDK tools. These tests use synthetic signed packages and need no production
 keys, private builds or deployment access:
 
 ```sh
