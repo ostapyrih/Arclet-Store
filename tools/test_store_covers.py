@@ -41,3 +41,17 @@ class StoreCovers(unittest.TestCase):
             removed = {"id": "microcity", "listing_review_id": 100}
             add_store_covers(site, {"games": [removed]}, PUBLIC_BASE)
             self.assertNotIn("cover", removed)
+
+    def test_text_review_carrying_original_build_art_preserves_editorial_cover(self):
+        from publish import ORIGINAL_COVER_RELEASES
+        with tempfile.TemporaryDirectory() as work:
+            path = "listing-media/microcity/40/cover.png"
+            review, image = ORIGINAL_COVER_RELEASES["microcity"]
+            game = {"id": "microcity", "review_id": review, "listing_review_id": 40, "cover": path}
+            listing = {"id": 40, "assets": {"cover": image}}
+            add_store_covers(Path(work), {"games": [game]}, PUBLIC_BASE, {"microcity": listing})
+            self.assertEqual(game["cover"], PUBLIC_BASE + "games/microcity/store-cover.svg")
+            game["cover"] = path
+            listing["assets"]["cover"] = "new-image.png"
+            add_store_covers(Path(work), {"games": [game]}, PUBLIC_BASE, {"microcity": listing})
+            self.assertEqual(game["cover"], path)

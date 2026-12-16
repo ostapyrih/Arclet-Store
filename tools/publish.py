@@ -39,7 +39,26 @@ COVER_REPLACEMENTS = {
 }
 
 
-def add_store_covers(site, catalog, public_base):
+ORIGINAL_COVER_RELEASES = {
+    "microcity": (3, "1b40233af2fdbc1a5dc9100d9055807f4739c75a35db2feea11ec5d1cbd4f87a21d90fbadd454a97b4eb7e2d1fba184f5c7e1b3e9fa6c32851c63a59f324d4d7.png"),
+    "tinydungeon": (5, "e6da56b0e5ca7eb2c35c97d3258623767e0c630870902718daceb27bb86e67fe5a30367c69253728367879c7f3a6d77348f95ddaecec59af5c4f7255997b84f4.png"),
+}
+
+
+def reuses_original_cover(game, listing):
+    # Text-only reviews can carry the full original build asset set. An
+    # identical image is not a request to undo the Store refresh.
+    gid = game["id"]
+    original = ORIGINAL_COVER_RELEASES.get(gid)
+    if not original or not listing:
+        return False
+    review_id, filename = original
+    return (game.get("review_id") == review_id
+            and game.get("listing_review_id") == listing["id"]
+            and listing["assets"].get("cover") == filename)
+
+
+def add_store_covers(site, catalog, public_base, listings=None):
     """Apply editorial art without overriding future reviewed covers or removals."""
     covers = {cover.stem: cover for cover in (Path(HERE) / "covers").glob("*.svg")}
     for game in catalog["games"]:
@@ -51,7 +70,9 @@ def add_store_covers(site, catalog, public_base):
         published_url = urljoin(public_base, rel.as_posix())
         current = urljoin(public_base, game["cover"]) if game.get("cover") else ""
         replaced = COVER_REPLACEMENTS.get(gid)
-        if current and current != published_url and not (replaced and current == urljoin(public_base, replaced)):
+        original = (replaced and current == urljoin(public_base, replaced)
+                    or reuses_original_cover(game, (listings or {}).get(gid)))
+        if current and current != published_url and not original:
             continue
         # An explicit review which removed the cover must keep it absent.
         if not current and game.get("listing_review_id"):
@@ -66,7 +87,7 @@ def write_site(out, catalog, key, cert, sign, listings=None, *, mode="v1-only", 
     if mode not in ("dual", "v1-only"):
         raise ValueError("catalog_mode must be dual or v1-only")
     site = Path(out)
-    add_store_covers(site, catalog, public_base)
+    add_store_covers(site, catalog, public_base, listings)
     reviewed.seed_legacy_genres(catalog)
     legacy_icons.seed(catalog, listings or {})
     certificate = Path(cert).read_bytes() if cert else b""
