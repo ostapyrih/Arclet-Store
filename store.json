@@ -1,6 +1,5 @@
 {
   "catalog_mode": "v1-only",
-  "catalog_replay_revision": "95bd769158c9a7a2d2a63a985ac571725d0f0f94050f708f4bbbc01402d8d831",
   "arclet": {
     "repo": "ostapyrih/Arclet",
     "ref": "main"
