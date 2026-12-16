@@ -75,6 +75,7 @@ cd Arclet-Store
 python3 -m venv .venv
 . .venv/bin/activate
 python3 -m pip install Pillow
+(cd ../Arclet && if test -f vendor/arclet-toolchain.lock.json; then ./arclet bootstrap-toolchain; fi)
 ARCLET_SDK=../Arclet python3 -m unittest discover -s tools -p 'test_listing_reviews.py'
 ```
 
@@ -85,6 +86,7 @@ and a development key. Use a disposable output directory: the publisher
 the matching local development key.
 
 ```sh
+(cd ../Arclet && if test -f vendor/arclet-toolchain.lock.json; then ./arclet bootstrap-toolchain; fi)
 python3 ../Arclet/sdk/tools/arckeys.py dev
 python3 tools/publish.py --arclet ../Arclet --out site --key ../Arclet/keys/dev.key --builds ../Arclet-Builds
 cd site && python3 -m http.server 8000

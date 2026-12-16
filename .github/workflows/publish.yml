@@ -39,7 +39,7 @@ jobs:
           ssh-key: ${{ secrets.ARCLET_BUILD_READ_KEY }}
           path: private-builds
           persist-credentials: false
-      - name: Arclet SDK
+      - name: Arclet OS
         run: |
           repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
           ref=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["ref"])')
@@ -47,6 +47,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Prepare pinned Arclet toolchain
+        run: |
+          cd ../arclet
+          if test -f vendor/arclet-toolchain.lock.json; then
+            ./arclet bootstrap-toolchain
+          fi
       - name: Select publishing mode
         id: mode
         env:
