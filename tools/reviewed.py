@@ -8,6 +8,8 @@ import re
 import struct
 
 
+import build_compatibility
+
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,26}")
 HASH = re.compile(r"[a-f0-9]{128}")
 ASSET = re.compile(r"([a-f0-9]{128})\.(png|jpeg)")
@@ -79,14 +81,17 @@ def checked_body(blob, game):
         if (not sessions or reserved & 0xffff00f0 != 0x53010000 or not 1 <= (reserved >> 8 & 255) <= 32
                 or not reserved & 6 or bool(reserved & 4) != (128 in seen) or reserved & 8 and 128 not in seen):
             raise ValueError("invalid sessions policy, rebuild with the current SDK")
+    if len(native_abis) != 1:
+        raise ValueError("invalid native package ABI")
+    end, compatibility = build_compatibility.read(blob, off, end, next(iter(native_abis)))
     trailer = blob[end:]
-    if len(native_abis) != 1 or not (
-        not trailer or len(trailer) == 72 and trailer[:4] == b"ARSG"
+    if not (
+        not trailer and compatibility is None or len(trailer) == 72 and trailer[:4] == b"ARSG"
         or len(trailer) == 200 and trailer[:4] == b"ARCC" and trailer[128:132] == b"ARSG"
     ):
         raise ValueError("invalid package signature envelope")
     author = blob[off+156:off+188].rstrip(b"\0").decode()
-    return blob[:end], (version >> 16, version >> 8 & 255, version & 255), author
+    return blob[:end], (version >> 16, version >> 8 & 255, version & 255), author, compatibility
 
 
 def package_file(private, game, digest):
@@ -103,7 +108,7 @@ def published_package(private, game, release, original):
     """Use the already signed package from the public Store for the initial release."""
     src, meta = original
     file, blob = package_file(private, game, release["sha512"])
-    _, version, author = checked_body(blob, game)
+    _, version, author, _ = checked_body(blob, game)
     if (meta.get("kind", "game") != "game" or meta.get("author") != author
             or ".".join(map(str, version)) != release["version"]):
         raise ValueError("original Store build does not match the listing")
@@ -122,7 +127,8 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         raise ValueError("invalid reviewed translations")
     genre = review_genre(record)
     _, blob = package_file(private, game, digest)
-    body, version, author = checked_body(blob, game)
+    body, version, author, compatibility = checked_body(blob, game)
+    build_compatibility.require_review_match(record.get("compatibility"), compatibility)
     meta = {"id": game, "name": {"en": title_en or record["title"], "uk": record["title"] or title_en}}
     folder = work / game
     folder.mkdir()
@@ -140,6 +146,8 @@ def materialize(record, private, work, key, cert, sign, original=None, published
         # A reviewed listing owns its cover and icon; an empty slot removes it.
         meta.pop("cover", None)
         meta.pop("icon", None)
+    if compatibility is not None:
+        meta["min_system"] = compatibility["min_system"]
     if genre is not None:
         meta["genre"] = genre
     if description_en or record["description"]:
@@ -182,6 +190,15 @@ def materialize(record, private, work, key, cert, sign, original=None, published
     return (folder, package), version
 
 
+def annotate_catalog_game(game, record):
+    game.update(build_sha512=record["sha512"], review_id=record["id"])
+    if compatibility := record.get("compatibility"):
+        # materialize matched the frozen record against the exact .arc digest.
+        if game.get("min_system") != compatibility["min_system"]:
+            raise ValueError("catalog minimum OS differs from the verified build")
+        game["compatibility"] = compatibility
+
+
 def prepare(registry, source, published, args, work, sign):
     entries = json.loads(registry.read_text()) if registry.exists() else {}
     current = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
@@ -210,7 +227,7 @@ def prepare(registry, source, published, args, work, sign):
             record, private, work, args.key, args.cert, sign, source.get(game), published.get(game))
         if current == record and previous and previous != record:
             old_file = Path(args.builds) / "builds" / game / (previous["sha512"] + ".arc")
-            _, old_version, _ = checked_body(old_file.read_bytes(), game)
+            _, old_version, _, _ = checked_body(old_file.read_bytes(), game)
             if version <= old_version:
                 raise ValueError("release must increase the Store version")
     return entries, output

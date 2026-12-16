@@ -1,0 +1,66 @@
+"""Read the fixed ACMP record and project the package's own capability bits."""
+
+import hashlib
+import json
+import struct
+
+C_BYTES = 60
+BUTTONS = ("up", "down", "left", "right", "a", "b", "x", "y", "l1", "r1", "l2", "r2", "start", "select", "l3", "r3")
+FEATURES = ("audio", "net", "sd", "rumble", "local", "match", "server", "world", "sessions")
+DISPLAYS = ("mono", "color")
+# Keep in lockstep with Network; this is a payload contract, not compiler trust.
+SUPPORTED_SDK = {(0, 1, 2): ((0, 1, 36), (0, 1))}
+
+
+def names(mask, labels):
+    return [label for bit, label in enumerate(labels) if mask & (1 << bit)]
+
+
+def read(blob, manifest, end, abi):
+    """Return original body extent plus metadata, retaining legacy envelopes."""
+    if blob[end:end + 4] != b"ACMP":
+        return end, None
+    if len(blob) < end + C_BYTES or struct.unpack_from("<HH", blob, end + 4) != (1, C_BYTES):
+        raise ValueError("invalid build compatibility record")
+    sdk = struct.unpack_from("<HHH", blob, end + 8)
+    minimum = struct.unpack_from("<HHH", blob, end + 14)
+    floor = struct.unpack_from("<HHH", blob, end + 20)
+    flags, = struct.unpack_from("<H", blob, end + 26)
+    if not any(sdk):
+        raise ValueError("missing pinned SDK version")
+    if not any(minimum) or max(minimum) > 255:
+        raise ValueError("missing or invalid minimum Arclet OS version")
+    if not any(floor) or max(floor) > 255 or floor > minimum or flags != int(minimum > floor):
+        raise ValueError("invalid minimum Arclet OS version or compatibility floor")
+    if sdk not in SUPPORTED_SDK:
+        raise ValueError("unsupported pinned SDK version")
+    sdk_floor, sdk_abi = SUPPORTED_SDK[sdk]
+    if abi != sdk_abi:
+        raise ValueError("package ABI does not match the pinned SDK version")
+    if floor < sdk_floor:
+        raise ValueError("minimum Arclet OS compatibility floor is too low for the pinned SDK version")
+    if hashlib.sha256(blob[:end + 28]).digest() != blob[end + 28:end + C_BYTES]:
+        raise ValueError("build compatibility does not match package bytes")
+    display, a_req, a_use = struct.unpack_from("<BBB", blob, manifest + 13)
+    b_req, b_use, f_req, f_use = struct.unpack_from("<IIII", blob, manifest + 16)
+    if not display or display & ~3 or a_req not in (0, 2, 4) or b_req & ~0xffff or f_req & ~0x1ff:
+        raise ValueError("invalid required capabilities")
+    if a_use < a_req or a_use not in (0, 2, 4) or b_use & ~0xffff or f_use & ~0x1ff or b_req & ~b_use or f_req & ~f_use:
+        raise ValueError("invalid optional capabilities")
+    def version(parts):
+        return ".".join(map(str, parts))
+    def caps(buttons, features, axes):
+        return {"buttons": names(buttons, BUTTONS), "features": names(features, FEATURES), "axes": axes}
+    return end + C_BYTES, {
+        "sdk_version": version(sdk), "min_system": version(minimum), "min_system_floor": version(floor),
+        "display": names(display, DISPLAYS), "requires": caps(b_req, f_req, a_req),
+        "uses": caps(b_use & ~b_req, f_use & ~f_req, a_use if a_use > a_req else 0),
+    }
+
+
+def require_review_match(expected, actual):
+    # Avoid Python's bool == int coercion; an exactly frozen canonical object
+    # (or absent metadata on both sides for an old review) is required.
+    dumped = lambda v: json.dumps(v, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    if dumped(expected) != dumped(actual):
+        raise ValueError("reviewed compatibility does not match the reviewed package")

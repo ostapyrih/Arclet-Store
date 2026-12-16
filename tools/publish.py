@@ -240,7 +240,7 @@ def main():
     for game in catalog["games"]:
         gid = game["id"]
         if record := entries.get(gid):
-            game.update(build_sha512=record["sha512"], review_id=record["id"])
+            reviewed.annotate_catalog_game(game, record)
         publisher = entries.get(gid, {}).get("publisher")
         if publisher or gid in cfg.get("published_builds", {}):
             game["publisher"] = publisher or "Arclet Store"
