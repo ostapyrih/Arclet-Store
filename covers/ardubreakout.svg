@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320" role="img" aria-labelledby="title">
+  <title id="title">ArduBreakout</title>
+  <defs>
+    <linearGradient id="sky" x2="0%" y2="100%"><stop stop-color="#182544"/><stop offset="1" stop-color="#0c122e"/></linearGradient>
+    <g id="brick">
+      <path d="M0 0h56v18H0z"/>
+      <path fill="#fff" opacity=".3" d="M0 0h56v4H0z"/>
+      <path fill="#000" opacity=".28" d="M0 14h56v4H0z"/>
+    </g>
+    <g id="row">
+      <use href="#brick" x="68"/><use href="#brick" x="132"/><use href="#brick" x="196"/><use href="#brick" x="260"/>
+      <use href="#brick" x="324"/><use href="#brick" x="388"/><use href="#brick" x="452"/><use href="#brick" x="516"/>
+    </g>
+  </defs>
+  <rect width="640" height="320" fill="url(#sky)"/>
+  <g shape-rendering="crispEdges">
+    <path fill="#1c2e53" d="M24 0h12v320H24zm580 0h12v320h-12zM0 278h640v6H0zm0 23h640v8H0z"/>
+    <use href="#row" fill="#eb647f" y="32"/>
+    <use href="#row" fill="#feaf54" y="57"/>
+    <g fill="#66dbd4">
+      <use href="#brick" x="68" y="82"/><use href="#brick" x="132" y="82"/><use href="#brick" x="196" y="82"/>
+      <use href="#brick" x="388" y="82"/><use href="#brick" x="452" y="82"/><use href="#brick" x="516" y="82"/>
+    </g>
+    <path fill="#66dbd4" d="M269 83h15v5h-15zm9 15h8v7h-8zm15-11h6v6h-6zm42-2h10v9h-10zm24 3h8v7h-8zm-9 13h6v6h-6z"/>
+    <path fill="#576cba" d="M247 155h9v6h-9zm16-11h11v7h-11zm17-12h13v9h-13z"/>
+    <path fill="#b9fbef" d="M297 121h12v10h-12z"/>
+    <path fill="#fff6c1" d="M315 101h14v5h5v14h-5v5h-14v-5h-5v-14h5z"/>
+    <path fill="#ffb654" d="M309 95h-5V83h5zm11-1h5V78h-5zm15 4h6v-5h6v-5h-6v5h-6z"/>
+    <path fill="#f67591" d="M305 158h7v-5h140v5h7v14h-7v5H312v-5h-7z"/>
+    <path fill="#92f9e3" d="M327 153h110v24H327z"/>
+    <path fill="#3ba4b5" d="M327 170h110v7H327z"/>
+    <path fill="#fff9cd" d="M327 153h110v5H327zM133 132h7v7h-7zm401 15h6v6h-6zm-365 126h7v7h-7zm303-14h6v6h-6z"/>
+  </g>
+  <text x="320" y="228" text-anchor="middle" fill="#eafff8" font-family="monospace" font-size="52" font-weight="bold" letter-spacing="2">ARDUBREAKOUT</text>
+  <text x="320" y="257" text-anchor="middle" fill="#65d9ce" font-family="monospace" font-size="14" letter-spacing="3">BRICK BREAKER</text>
+</svg>

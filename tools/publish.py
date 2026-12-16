@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import urljoin
 
 import reviewed
 import listing_reviews
@@ -29,19 +30,36 @@ HERE = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
 
+# Replace only the exact covers superseded by this Store art refresh.
+# Later publisher uploads have their own immutable listing-media URLs.
+COVER_REPLACEMENTS = {
+    "microcity": "games/microcity/cover.png",
+    "tinydungeon": "games/tinydungeon/cover.png",
+    "ardubreakout": "games/ardubreakout/cover.svg",
+}
+
+
 def add_store_covers(site, catalog, public_base):
-    """Supply Store artwork only when a game has no publisher cover."""
+    """Apply editorial art without overriding future reviewed covers or removals."""
     covers = {cover.stem: cover for cover in (Path(HERE) / "covers").glob("*.svg")}
     for game in catalog["games"]:
-        cover = covers.get(game["id"])
-        # An explicit review, including a cover removal, takes precedence.
-        if not cover or game.get("cover") or game.get("listing_review_id"):
+        gid = game["id"]
+        cover = covers.get(gid)
+        if not cover:
             continue
-        rel = Path("games", cover.stem, "store-cover.svg")
+        rel = Path("games", gid, "store-cover.svg")
+        published_url = urljoin(public_base, rel.as_posix())
+        current = urljoin(public_base, game["cover"]) if game.get("cover") else ""
+        replaced = COVER_REPLACEMENTS.get(gid)
+        if current and current != published_url and not (replaced and current == urljoin(public_base, replaced)):
+            continue
+        # An explicit review which removed the cover must keep it absent.
+        if not current and game.get("listing_review_id"):
+            continue
         dest = site / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cover, dest)
-        game["cover"] = public_base + rel.as_posix()
+        game["cover"] = published_url
 
 
 def write_site(out, catalog, key, cert, sign, listings=None, *, mode="v1-only", public_base=catalog_v1.PUBLIC_BASE):

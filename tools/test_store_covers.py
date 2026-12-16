@@ -21,9 +21,23 @@ class StoreCovers(unittest.TestCase):
             site = Path(work)
             publisher = {"id": "arduventure", "cover": "games/arduventure/cover.png"}
             removal = {"id": "arduventure", "listing_review_id": 25}
-            unrelated = {"id": "microcity"}
+            unrelated = {"id": "not-in-the-art-library"}
             add_store_covers(site, {"games": [publisher, removal, unrelated]}, PUBLIC_BASE)
             self.assertEqual(publisher["cover"], "games/arduventure/cover.png")
             self.assertNotIn("cover", removal)
             self.assertNotIn("cover", unrelated)
             self.assertFalse(any(site.iterdir()))
+
+    def test_exact_prior_covers_are_replaced_without_overwriting_new_uploads(self):
+        with tempfile.TemporaryDirectory() as work:
+            site = Path(work)
+            game = {"id": "microcity", "cover": "games/microcity/cover.png", "review_id": 3}
+            add_store_covers(site, {"games": [game]}, PUBLIC_BASE)
+            self.assertEqual(game["cover"], PUBLIC_BASE + "games/microcity/store-cover.svg")
+            self.assertEqual(game["review_id"], 3)
+            uploaded = {"id": "microcity", "cover": "listing-media/microcity/99/cover.png", "listing_review_id": 99}
+            add_store_covers(site, {"games": [uploaded]}, PUBLIC_BASE)
+            self.assertEqual(uploaded["cover"], "listing-media/microcity/99/cover.png")
+            removed = {"id": "microcity", "listing_review_id": 100}
+            add_store_covers(site, {"games": [removed]}, PUBLIC_BASE)
+            self.assertNotIn("cover", removed)
