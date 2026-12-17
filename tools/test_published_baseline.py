@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 
 import catalog_v1 as v1
+import listing_reviews
 import published_baseline as baseline
 import reviewed
 from test_catalog_v1 import ROOT, game, sign, verify
@@ -19,7 +20,7 @@ class PublishedBaseline(unittest.TestCase):
     def fixture(self):
         # Use a valid historical container, unchanged when frozen. Real
         # production signatures and package hashes get checked on live restore.
-        old_artifact = fixture(sdk_patch=2)
+        old_artifact = fixture(sdk_patch=3)
         digest = hashlib.sha512(old_artifact).hexdigest()
         row = game(1, size=len(old_artifact), sha512=digest, review_id=7,
                    listing_review_id=12, build_sha512="e"*128, downloads={})
@@ -69,9 +70,28 @@ class PublishedBaseline(unittest.TestCase):
             saved.parent.mkdir(parents=True)
             saved.write_bytes(bytes_)
             with patch.dict(os.environ,REVIEWED_RELEASE=json.dumps(record)):
-                with self.assertRaisesRegex(ValueError,"require Arclet SDK 0.1.3"):
+                with self.assertRaisesRegex(ValueError,"require Arclet SDK 0.1.6"):
                     reviewed.prepare(registry,{}, {},args,site,sign,{row["id"]:public["games"][0]})
             self.assertFalse(registry.exists())
+
+    def test_listing_only_keeps_frozen_signed_artifact(self):
+        row, files = self.fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)/"candidate"
+            cat = baseline.restore_live(out, ROOT, verify, lambda path, _: files[path])
+            fields = listing_reviews.build_fields(cat)
+            hashes = listing_reviews.package_integrity(cat, out)
+            record = dict(id=19, kind="listing", game=row["id"], title="Updated",
+                          title_en="Updated", description="", description_en="", assets={}, removed_assets=[])
+            registry = listing_reviews.registry_with(Path(tmp)/"listings.json", record)
+            with patch("reviewed.checked_body") as read_upload:
+                listing_reviews.overlay(cat, listing_reviews.effective_records(registry),
+                                        Path(tmp), out, None, required=row["id"])
+                read_upload.assert_not_called()
+            self.assertEqual(cat["games"][0]["listing_review_id"], 19)
+            self.assertEqual(listing_reviews.build_fields(cat), fields)
+            self.assertEqual(listing_reviews.package_integrity(cat, out), hashes)
+            self.assertEqual((out/"games/game-1.arc").read_bytes(), files["games/game-1.arc"])
 
     def test_missing_or_damaged_remote_input_fails_closed(self):
         _,files=self.fixture()

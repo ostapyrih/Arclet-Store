@@ -177,8 +177,11 @@ Store access at the cutover; installed games and saves remain unchanged.
 3. Full and listing-only publishes restore the durable, signed Pages snapshot.
    A full publish reuses the already published package and metadata for each
    matching review ID and build digest. Only a new approved build is read
-   from private storage and must target game SDK 0.1.3. No retired SDK is
-   needed to publish or edit an existing listing.
+   from private storage and must target game SDK 0.1.6. Database-enabled
+   builds require OS floor 0.1.43 or newer. No retired SDK is needed to publish
+   or edit an existing listing. Roll out this gate only after the immutable
+   SDK 0.1.6 release and matching developer tools are available; no existing
+   package, signature, review ID or catalog replay is rewritten.
 4. An unavailable or inconsistent signed baseline fails closed; the current
    site remains live. Recover with a verified signed Pages tar using
    `--published-base` (full or catalog-only) or `--listing-base` (listing-only).

@@ -1,6 +1,7 @@
 """Exercise Store signing from an immutable, reviewed package, without credentials."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -9,20 +10,22 @@ import unittest
 import reviewed
 
 
-def fixture(sdk_patch=3, abi_minor=1, floor_patch=36):
+def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False):
     body = bytearray(320)
     reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0)
     struct.pack_into("<4sHHIBBBBIIII", body, 28, b"ARCM", 0, 256, 0x010000, 1, 3, 2, 4,
                      16, 48, 1, 3)
+    if cloud:
+        struct.pack_into("<II", body, 52, 1 | (512 if required else 0), 3 | 512)
     body[76:85] = b"test-game"
     reviewed.SEGMENT.pack_into(body, 284, 2, 0, abi_minor, 316, 4, 0, 0, 0, 0)
-    body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, sdk_patch, 0, 1, 37, 0, 1, floor_patch, 1)
+    body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, sdk_patch, 0, 1, max(37, floor_patch), 0, 1, floor_patch, int(floor_patch < 37))
     body += hashlib.sha256(body).digest()
     return bytes(body) + b"ARSG" + bytes(68)
 
 
 expected = dict(
-    sdk_version="0.1.3", min_system="0.1.37", min_system_floor="0.1.36", display=["mono", "color"],
+    sdk_version="0.1.6", min_system="0.1.37", min_system_floor="0.1.36", display=["mono", "color"],
     requires=dict(buttons=["a"], features=["audio"], axes=2), uses=dict(buttons=["b"], features=["net"], axes=4),
 )
 
@@ -64,16 +67,53 @@ class StoreBuildCompatibility(unittest.TestCase):
     def test_package_sdk_registry(self):
         actual = reviewed.checked_body(fixture(), "test-game")[3]
         self.assertEqual(actual, expected)
-        with self.assertRaisesRegex(ValueError, "require Arclet SDK 0.1.3"):
+        with self.assertRaisesRegex(ValueError, "require Arclet SDK 0.1.6"):
             reviewed.checked_body(fixture(sdk_patch=2), "test-game")
         for changes, error in [
-            (dict(sdk_patch=3, abi_minor=2), "ABI does not match"),
-            (dict(sdk_patch=3, floor_patch=35), "floor is too low"),
-            (dict(sdk_patch=4), "require Arclet SDK 0.1.3"),
+            (dict(sdk_patch=6, abi_minor=2), "ABI does not match"),
+            (dict(sdk_patch=6, floor_patch=35), "floor is too low"),
+            (dict(sdk_patch=3), "require Arclet SDK 0.1.6"),
+            (dict(sdk_patch=5), "require Arclet SDK 0.1.6"),
         ]:
             with self.subTest(changes=changes):
                 with self.assertRaisesRegex(ValueError, error):
                     reviewed.checked_body(fixture(**changes), "test-game")
+
+    def test_cloud_database_floor(self):
+        for required in (True, False):
+            with self.subTest(required=required):
+                with self.assertRaisesRegex(ValueError, "Cloud Data Database requires Arclet OS 0.1.43"):
+                    reviewed.checked_body(fixture(cloud=True, required=required, floor_patch=42), "test-game")
+                facts = reviewed.checked_body(
+                    fixture(cloud=True, required=required, floor_patch=43), "test-game")[3]
+                self.assertEqual(facts["min_system_floor"], "0.1.43")
+                self.assertIn("cloud-database", facts["requires" if required else "uses"]["features"])
+
+    def test_exact_native_fixture(self):
+        file = os.environ.get("ARCLET_STORE_SDK016_FIXTURE")
+        if not file:
+            self.skipTest("requires isolated CLI-built SDK 0.1.6 database-demo.arc")
+        blob = Path(file).read_bytes()
+        digest = hashlib.sha512(blob).hexdigest()
+        self.assertEqual(digest, os.environ["ARCLET_STORE_SDK016_FIXTURE_SHA512"])
+        body, version, _, facts = reviewed.checked_body(blob, "database-demo")
+        self.assertEqual(version, (0, 1, 0))
+        self.assertEqual(facts["sdk_version"], "0.1.6")
+        self.assertEqual(facts["min_system_floor"], "0.1.43")
+        self.assertIn("cloud-database", facts["requires"]["features"])
+        record = dict(id=19, game="database-demo", sha512=digest, title="Example", description="", compatibility=facts)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "builds" / "database-demo" / (digest + ".arc")
+            path.parent.mkdir(parents=True)
+            path.write_bytes(blob)
+            def sign(candidate, _key):
+                self.assertEqual(candidate, body)
+                # Synthetic envelope only: no Store signing key in this test.
+                return b"ARSG" + b"S" * 68
+            (folder, package), _ = reviewed.materialize(record, root, root, None, None, sign)
+            self.assertEqual(json.loads((folder / "game.json").read_text())["min_system"], "0.1.43")
+            self.assertEqual(reviewed.checked_body(package.read_bytes(), "database-demo")[3], facts)
 
     def test_legacy_and_tamper(self):
         blob = fixture()

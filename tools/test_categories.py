@@ -24,7 +24,7 @@ class Categories(unittest.TestCase):
         segment = reviewed.SEGMENT.pack(2, 0, 1, start, 4, 0, 0, 0, 0)
         manifest[13] = 3
         body = header + manifest + segment + b"code"
-        body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, 3, 0, 1, 36, 0, 1, 36, 0)
+        body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, 6, 0, 1, 36, 0, 1, 36, 0)
         body += hashlib.sha256(body).digest()
         original_signed = body + b"ARSG" + bytes(68)
         digest = hashlib.sha512(original_signed).hexdigest()
