@@ -6,11 +6,14 @@ import struct
 
 C_BYTES = 60
 BUTTONS = ("up", "down", "left", "right", "a", "b", "x", "y", "l1", "r1", "l2", "r2", "start", "select", "l3", "r3")
-FEATURES = ("audio", "net", "sd", "rumble", "local", "match", "server", "world", "sessions", "cloud-database")
+FEATURES = ("audio", "net", "sd", "rumble", "local", "match", "server", "world", "sessions", "cloud-database", "cloud-files")
 DISPLAYS = ("mono", "color")
 # Keep in lockstep with Network; this is a payload contract, not compiler trust.
 CURRENT_SDK = (0, 1, 6)
 CURRENT_SDK_TEXT = ".".join(map(str, CURRENT_SDK))
+CLOUD_FILES_SDK = (0, 1, 7)
+CLOUD_FILES_BIT = 1 << 10
+CLOUD_FILES_FLOOR = (0, 1, 48)
 CLOUD_DATABASE_BIT = 1 << 9
 CLOUD_DATABASE_FLOOR = (0, 1, 43)
 SDK_FLOOR, SDK_ABI = (0, 1, 36), (0, 1)
@@ -36,8 +39,8 @@ def read(blob, manifest, end, abi):
         raise ValueError("missing or invalid minimum Arclet OS version")
     if not any(floor) or max(floor) > 255 or floor > minimum or flags != int(minimum > floor):
         raise ValueError("invalid minimum Arclet OS version or compatibility floor")
-    if sdk != CURRENT_SDK:
-        raise ValueError(f"new releases require Arclet SDK {CURRENT_SDK_TEXT}")
+    if sdk not in (CURRENT_SDK, CLOUD_FILES_SDK):
+        raise ValueError(f"new releases require Arclet SDK {CURRENT_SDK_TEXT} or 0.1.7")
     if abi != SDK_ABI:
         raise ValueError("package ABI does not match the pinned SDK version")
     if floor < SDK_FLOOR:
@@ -46,12 +49,14 @@ def read(blob, manifest, end, abi):
         raise ValueError("build compatibility does not match package bytes")
     display, a_req, a_use = struct.unpack_from("<BBB", blob, manifest + 13)
     b_req, b_use, f_req, f_use = struct.unpack_from("<IIII", blob, manifest + 16)
-    if not display or display & ~3 or a_req not in (0, 2, 4) or b_req & ~0xffff or f_req & ~0x3ff:
+    if not display or display & ~3 or a_req not in (0, 2, 4) or b_req & ~0xffff or f_req & ~0x7ff:
         raise ValueError("invalid required capabilities")
-    if a_use < a_req or a_use not in (0, 2, 4) or b_use & ~0xffff or f_use & ~0x3ff or b_req & ~b_use or f_req & ~f_use:
+    if a_use < a_req or a_use not in (0, 2, 4) or b_use & ~0xffff or f_use & ~0x7ff or b_req & ~b_use or f_req & ~f_use:
         raise ValueError("invalid optional capabilities")
     if f_use & CLOUD_DATABASE_BIT and floor < CLOUD_DATABASE_FLOOR:
         raise ValueError("Cloud Data Database requires Arclet OS 0.1.43 or newer")
+    if f_use & CLOUD_FILES_BIT and (sdk != CLOUD_FILES_SDK or floor < CLOUD_FILES_FLOOR):
+        raise ValueError("Cloud Data Files requires SDK 0.1.7 and Arclet OS 0.1.48 or newer")
     def version(parts):
         return ".".join(map(str, parts))
     def caps(buttons, features, axes):
