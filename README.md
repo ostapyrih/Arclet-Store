@@ -34,6 +34,11 @@ launcher and web Store.
 approved releases through a workflow dispatch. It reads the SDK reference,
 system apps and pinned game versions from [store.json](store.json).
 
+`arclet.ref` names the Arclet branch or tag the system apps and Arclet games are
+built from. Until Arclet OS 0.1.43 is released it is the tag `catalog-0.1.42`:
+Store 0.2 on Arclet `main` needs OS 0.1.43, and older consoles could not open it.
+Set it back to `main` right after that release.
+
 | Input | What the publisher does |
 | --- | --- |
 | System apps and pinned sources | Builds the Store and Java ME apps and rebuilds ArduBreakout and Arduventure from Arclet sources for the native ABI transition. |

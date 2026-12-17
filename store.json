@@ -2,7 +2,7 @@
   "catalog_mode": "v1-only",
   "arclet": {
     "repo": "ostapyrih/Arclet",
-    "ref": "main"
+    "ref": "catalog-0.1.42"
   },
   "games": [
     "arclet:apps/store",
