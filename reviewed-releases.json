@@ -1,4 +1,43 @@
 {
+  "cloud-db-canary": {
+    "assets": {
+      "screen1": "fd0a658dd215953b2f2fb0f7e3b4b5175f0916db5b1fc6a3436e4f58bf4ee98c3471ea51bd87ae845c70055696c530b162fee65bff5c2bd2f73bcf0d0f4fd01e.png",
+      "screen2": "ecdd465c25ad0266d44a6c0378c5cdc3d6de7fb70bf6a891de47d30b2bc44fc8b382efd249997dfff2b27ab87496249240fede38c2a4397cdfa6c04435bb871e.png"
+    },
+    "compatibility": {
+      "display": [
+        "mono",
+        "color"
+      ],
+      "min_system": "0.1.43",
+      "min_system_floor": "0.1.43",
+      "requires": {
+        "axes": 0,
+        "buttons": [
+          "a",
+          "b"
+        ],
+        "features": [
+          "cloud-database"
+        ]
+      },
+      "sdk_version": "0.1.6",
+      "uses": {
+        "axes": 0,
+        "buttons": [],
+        "features": []
+      }
+    },
+    "description": "",
+    "description_en": "A temporary Arclet diagnostic app for testing Cloud Database from the Store. It writes and reads back a test document. The listing images are illustrative, not gameplay screenshots.",
+    "game": "cloud-db-canary",
+    "genre": "other",
+    "id": 6,
+    "publisher": "Thulaak",
+    "sha512": "5f80b92275939dcbcccfd9cee218945fbf2195e2285b75a397e22f881daf1dd36ea2ef95ca9dc7b1d642c4dcd426df1d5f749cdc1aa77a6c9393f4b19db66c74",
+    "title": "",
+    "title_en": "Cloud Database Canary"
+  },
   "microcity": {
     "assets": {
       "cover": "1b40233af2fdbc1a5dc9100d9055807f4739c75a35db2feea11ec5d1cbd4f87a21d90fbadd454a97b4eb7e2d1fba184f5c7e1b3e9fa6c32851c63a59f324d4d7.png",
