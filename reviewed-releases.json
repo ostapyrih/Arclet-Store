@@ -92,6 +92,49 @@
     "title": "MicroCity",
     "title_en": "MicroCity"
   },
+  "multiplayer-canary": {
+    "assets": {
+      "cover": "6c94b4154a7f6c6299c6b967e3bf5da9b1c58d50f88d3897e8dd25cc19999acd27866aef1b4444a08cecd0d66a06a0e1d1cac2406708b471a042512f9ddf98ce.png",
+      "screen1": "6c6c1355153c042f1aa3ed2c92afa390267b84c18751c890b75d75bf9e56798b7b0debd4285b4ae74916fee30829723b8a4a4fbec0b7e87f954f23854c15ee4f.png",
+      "screen2": "f1c442e219ce355a07658926f191c9fc817bd5a58f2767bd90fa3dc1feb0039a90034e7999d2094819d5e0275b1b2fd5673f17e163ba4ebc8d1dd5e4942de8fb.png"
+    },
+    "compatibility": {
+      "display": [
+        "mono",
+        "color"
+      ],
+      "min_system": "0.1.50",
+      "min_system_floor": "0.1.50",
+      "requires": {
+        "axes": 0,
+        "buttons": [
+          "a",
+          "b"
+        ],
+        "features": [
+          "sessions"
+        ]
+      },
+      "sdk_version": "0.1.8",
+      "uses": {
+        "axes": 0,
+        "buttons": [],
+        "features": [
+          "match",
+          "server"
+        ]
+      }
+    },
+    "description": "",
+    "description_en": "A small Arclet networking demo for two players. Find an automatic match, score together, then switch from Hangar to Outpost on a managed game server. Requires Arclet OS 0.1.50 or newer.",
+    "game": "multiplayer-canary",
+    "genre": "arcade",
+    "id": 8,
+    "publisher": "Thulaak",
+    "sha512": "b5cf9f9384fc046c05263a7ed58b2f5c0ee81b2dda2e64f30d7fefe394d3c3b5fb467e76fecc5492dcbdea640451806f6fb74857e88be8cc275475ce7be5cc1c",
+    "title": "",
+    "title_en": "Multiplayer Canary"
+  },
   "tinydungeon": {
     "assets": {
       "cover": "e6da56b0e5ca7eb2c35c97d3258623767e0c630870902718daceb27bb86e67fe5a30367c69253728367879c7f3a6d77348f95ddaecec59af5c4f7255997b84f4.png",
