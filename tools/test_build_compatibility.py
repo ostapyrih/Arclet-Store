@@ -67,6 +67,9 @@ class StoreBuildCompatibility(unittest.TestCase):
     def test_package_sdk_registry(self):
         actual = reviewed.checked_body(fixture(), "test-game")[3]
         self.assertEqual(actual, expected)
+        runtime = reviewed.checked_body(fixture(sdk_patch=8, floor_patch=50), "test-game")[3]
+        self.assertEqual(runtime["sdk_version"], "0.1.8")
+        self.assertEqual(runtime["min_system_floor"], "0.1.50")
         with self.assertRaisesRegex(ValueError, "require Arclet SDK 0.1.6"):
             reviewed.checked_body(fixture(sdk_patch=2), "test-game")
         for changes, error in [

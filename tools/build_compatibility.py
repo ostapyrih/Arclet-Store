@@ -12,6 +12,7 @@ DISPLAYS = ("mono", "color")
 CURRENT_SDK = (0, 1, 6)
 CURRENT_SDK_TEXT = ".".join(map(str, CURRENT_SDK))
 CLOUD_FILES_SDK = (0, 1, 7)
+RUNTIME_SDK = (0, 1, 8)
 CLOUD_FILES_BIT = 1 << 10
 CLOUD_FILES_FLOOR = (0, 1, 48)
 CLOUD_DATABASE_BIT = 1 << 9
@@ -39,8 +40,8 @@ def read(blob, manifest, end, abi):
         raise ValueError("missing or invalid minimum Arclet OS version")
     if not any(floor) or max(floor) > 255 or floor > minimum or flags != int(minimum > floor):
         raise ValueError("invalid minimum Arclet OS version or compatibility floor")
-    if sdk not in (CURRENT_SDK, CLOUD_FILES_SDK):
-        raise ValueError(f"new releases require Arclet SDK {CURRENT_SDK_TEXT} or 0.1.7")
+    if sdk not in (CURRENT_SDK, CLOUD_FILES_SDK, RUNTIME_SDK):
+        raise ValueError(f"new releases require Arclet SDK {CURRENT_SDK_TEXT} , 0.1.7 or 0.1.8")
     if abi != SDK_ABI:
         raise ValueError("package ABI does not match the pinned SDK version")
     if floor < SDK_FLOOR:
@@ -55,7 +56,7 @@ def read(blob, manifest, end, abi):
         raise ValueError("invalid optional capabilities")
     if f_use & CLOUD_DATABASE_BIT and floor < CLOUD_DATABASE_FLOOR:
         raise ValueError("Cloud Data Database requires Arclet OS 0.1.43 or newer")
-    if f_use & CLOUD_FILES_BIT and (sdk != CLOUD_FILES_SDK or floor < CLOUD_FILES_FLOOR):
+    if f_use & CLOUD_FILES_BIT and (sdk not in (CLOUD_FILES_SDK, RUNTIME_SDK) or floor < CLOUD_FILES_FLOOR):
         raise ValueError("Cloud Data Files requires SDK 0.1.7 and Arclet OS 0.1.48 or newer")
     def version(parts):
         return ".".join(map(str, parts))
