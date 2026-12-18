@@ -1,4 +1,42 @@
 {
+  "award-board-canary": {
+    "assets": {
+      "cover": "a983b4a6b52eb1304cb4a0a5c9003e986b930dbb944df71f25f418a10bccddae668a8c6da50871c66b5e50e78d5a390addd6dc756a9349d38c3f9fa9def192ef.png",
+      "screen1": "a983b4a6b52eb1304cb4a0a5c9003e986b930dbb944df71f25f418a10bccddae668a8c6da50871c66b5e50e78d5a390addd6dc756a9349d38c3f9fa9def192ef.png",
+      "screen2": "38938681a5c838c1b10cf248e8db4c29afc07101340686fc2845284e218e1dfc95a35286920e1b1614670fb38584cbd126436a58dd85166dc37d372e72118b35.png"
+    },
+    "compatibility": {
+      "display": [
+        "mono",
+        "color"
+      ],
+      "min_system": "0.1.36",
+      "min_system_floor": "0.1.36",
+      "requires": {
+        "axes": 0,
+        "buttons": [
+          "a",
+          "b"
+        ],
+        "features": []
+      },
+      "sdk_version": "0.1.7",
+      "uses": {
+        "axes": 0,
+        "buttons": [],
+        "features": []
+      }
+    },
+    "description": "",
+    "description_en": "Temporary Arclet achievement test. Press A to collect three crystals and B to discover a hidden cache. This is a diagnostic test, not a full game.",
+    "game": "award-board-canary",
+    "genre": "other",
+    "id": 7,
+    "publisher": "Thulaak",
+    "sha512": "aee033b2f7c2f1b610a6e4f0e4b00023abdc83c5424669122c6498b6a708c26f7d1ca8971bfb7fe13c331532b67031e0e788d9a9e85a9395f24316b817ef6ffc",
+    "title": "",
+    "title_en": "Awards Board Canary"
+  },
   "cloud-db-canary": {
     "assets": {
       "screen1": "fd0a658dd215953b2f2fb0f7e3b4b5175f0916db5b1fc6a3436e4f58bf4ee98c3471ea51bd87ae845c70055696c530b162fee65bff5c2bd2f73bcf0d0f4fd01e.png",
