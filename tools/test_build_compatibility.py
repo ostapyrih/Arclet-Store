@@ -10,13 +10,14 @@ import unittest
 import reviewed
 
 
-def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False):
+def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False, files=False):
     body = bytearray(320)
     reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0)
     struct.pack_into("<4sHHIBBBBIIII", body, 28, b"ARCM", 0, 256, 0x010000, 1, 3, 2, 4,
                      16, 48, 1, 3)
-    if cloud:
-        struct.pack_into("<II", body, 52, 1 | (512 if required else 0), 3 | 512)
+    features = (512 if cloud else 0) | (1024 if files else 0)
+    if features:
+        struct.pack_into("<II", body, 52, 1 | (features if required else 0), 3 | features)
     body[76:85] = b"test-game"
     reviewed.SEGMENT.pack_into(body, 284, 2, 0, abi_minor, 316, 4, 0, 0, 0, 0)
     body += struct.pack("<4sHH10H", b"ACMP", 1, 60, 0, 1, sdk_patch, 0, 1, max(37, floor_patch), 0, 1, floor_patch, int(floor_patch < 37))
@@ -91,6 +92,31 @@ class StoreBuildCompatibility(unittest.TestCase):
                     fixture(cloud=True, required=required, floor_patch=43), "test-game")[3]
                 self.assertEqual(facts["min_system_floor"], "0.1.43")
                 self.assertIn("cloud-database", facts["requires" if required else "uses"]["features"])
+
+    def test_sdk_019_keeps_the_abi_and_cloud_floors(self):
+        for floor, cloud, files, feature in (
+            (36, False, False, None),
+            (43, True, False, "cloud-database"),
+            (48, False, True, "cloud-files"),
+            (50, True, True, "cloud-files"),
+        ):
+            with self.subTest(floor=floor):
+                game = fixture(sdk_patch=9, floor_patch=floor, cloud=cloud, files=files, required=True)
+                facts = reviewed.checked_body(game, "test-game")[3]
+                self.assertEqual(facts["sdk_version"], "0.1.9")
+                self.assertEqual(facts["min_system_floor"], f"0.1.{floor}")
+                if feature:
+                    self.assertIn(feature, facts["requires"]["features"])
+
+        for change, err in (
+            (dict(floor_patch=35), "floor is too low"),
+            (dict(abi_minor=2), "ABI does not match"),
+            (dict(cloud=True, floor_patch=42), "Cloud Data Database requires"),
+            (dict(files=True, floor_patch=47), "Cloud Data Files requires"),
+        ):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, err):
+                    reviewed.checked_body(fixture(sdk_patch=9, **change), "test-game")
 
     def test_exact_native_fixture(self):
         file = os.environ.get("ARCLET_STORE_SDK016_FIXTURE")
