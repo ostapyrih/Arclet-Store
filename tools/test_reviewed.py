@@ -51,7 +51,8 @@ class Reviewed(unittest.TestCase):
                         return public[game]["sha512"]
                     folder,package=packages[game]
                     entry=arccatalog.entry(folder,package,"",work)
-                    self.assertEqual(entry["sessions"],meta["sessions"])
+                    self.assertEqual(entry["sessions"],
+                                     {k: meta["sessions"][k] for k in ("max_players", "player_create", "relay", "wasm")})
                     self.assertEqual(base64.b64decode(entry["icon_base64"]),bytes([0xE0])*256)
                     self.assertEqual(json.loads((folder/"game.json").read_text())["icon"],"icon.png")
                     self.assertEqual((folder/"icon.png").read_bytes(),icon)

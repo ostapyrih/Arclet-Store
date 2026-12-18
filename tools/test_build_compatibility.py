@@ -10,12 +10,12 @@ import unittest
 import reviewed
 
 
-def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False, files=False):
+def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False, files=False, sessions=False):
     body = bytearray(320)
-    reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0)
+    reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0x53010403 if sessions else 0)
     struct.pack_into("<4sHHIBBBBIIII", body, 28, b"ARCM", 0, 256, 0x010000, 1, 3, 2, 4,
                      16, 48, 1, 3)
-    features = (512 if cloud else 0) | (1024 if files else 0)
+    features = (512 if cloud else 0) | (1024 if files else 0) | (256 if sessions else 0)
     if features:
         struct.pack_into("<II", body, 52, 1 | (features if required else 0), 3 | features)
     body[76:85] = b"test-game"
@@ -117,6 +117,24 @@ class StoreBuildCompatibility(unittest.TestCase):
             with self.subTest(change=change):
                 with self.assertRaisesRegex(ValueError, err):
                     reviewed.checked_body(fixture(sdk_patch=9, **change), "test-game")
+
+    def test_reviewed_sessions_metadata_omits_retired_key(self):
+        blob = fixture(sdk_patch=9, required=True, sessions=True)
+        digest = hashlib.sha512(blob).hexdigest()
+        body, _, _, facts = reviewed.checked_body(blob, "test-game")
+        record = dict(id=19, game="test-game", sha512=digest, title="Example", description="", compatibility=facts)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "builds" / "test-game" / (digest + ".arc")
+            path.parent.mkdir(parents=True)
+            path.write_bytes(blob)
+            def sign(candidate, _key):
+                self.assertEqual(candidate, body)
+                return b"ARSG" + b"S" * 68
+            (folder, package), _ = reviewed.materialize(record, root, root, None, None, sign)
+            metadata = json.loads((folder / "game.json").read_text())
+            self.assertEqual(metadata["sessions"], dict(max_players=4, player_create=True, relay=True, wasm=False))
+            self.assertEqual(package.read_bytes()[:-72], body)
 
     def test_exact_native_fixture(self):
         file = os.environ.get("ARCLET_STORE_SDK016_FIXTURE")

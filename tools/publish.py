@@ -92,6 +92,13 @@ def write_site(out, catalog, key, cert, sign, listings=None, *, mode="v1-only", 
     add_store_covers(site, catalog, public_base, listings)
     reviewed.seed_legacy_genres(catalog)
     legacy_icons.seed(catalog, listings or {})
+    # A full or listing-only publish can reuse rows from a verified older
+    # revision. Strip the inactive setting in the new metadata, never while
+    # decoding old signatures or copying their exact game or media bytes.
+    for game in catalog["games"]:
+        sessions = game.get("sessions")
+        if isinstance(sessions, dict) and "save" in sessions:
+            game["sessions"] = {k: v for k, v in sessions.items() if k != "save"}
     certificate = Path(cert).read_bytes() if cert else b""
     catalog_v1.write(site, catalog, key, certificate, sign, public_base)
     if mode == "dual":

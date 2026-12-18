@@ -11,6 +11,7 @@ import unittest
 import catalog_v1 as v1
 import listing_reviews
 import published_baseline as baseline
+import publish
 import reviewed
 from test_catalog_v1 import ROOT, game, sign, verify
 from test_build_compatibility import fixture
@@ -92,6 +93,38 @@ class PublishedBaseline(unittest.TestCase):
             self.assertEqual(listing_reviews.build_fields(cat), fields)
             self.assertEqual(listing_reviews.package_integrity(cat, out), hashes)
             self.assertEqual((out/"games/game-1.arc").read_bytes(), files["games/game-1.arc"])
+
+    def test_regeneration_retires_only_checkpoint_metadata(self):
+        row, files = self.fixture()
+        policy = dict(max_players=4, player_create=True, relay=True, wasm=False)
+        row2 = game(2, size=row["size"], sha512=row["sha512"], review_id=8, downloads={})
+        original = dict(format=0, date="2026-12-16", games=[
+            dict(row, sessions=dict(policy, save=False)),
+            dict(row2, sessions=dict(policy, save=True)),
+        ])
+        for name, body in v1.documents(original).items():
+            files[f"v1/{name}"] = body
+            files[f"v1/{name}.sig"] = sign(body, None)
+        for name in ("games/game-1.arc", "games/game-1/cover.png", "games/game-1/screen.jpg"):
+            files[name.replace("game-1", "game-2")] = files[name]
+        for mode in ("v1-only", "dual"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp)/"candidate"
+                cat = baseline.restore_live(out, ROOT, verify, lambda path, _: files[path])
+                self.assertEqual([g["sessions"]["save"] for g in cat["games"]], [False, True])
+                old_revision = json.loads((out/"v1/index.json").read_bytes())["revision"]
+                hashes = listing_reviews.package_integrity(cat, out)
+                publish.write_site(out, cat, None, None, sign, mode=mode)
+                live = v1.read(out, ROOT, verify)
+                self.assertEqual([g["sessions"] for g in live["games"]], [policy, policy])
+                self.assertNotEqual(json.loads((out/"v1/index.json").read_bytes())["revision"], old_revision)
+                self.assertEqual(listing_reviews.package_integrity(live, out), hashes)
+                for name, body in files.items():
+                    if name.startswith("games/"):
+                        self.assertEqual((out / name).read_bytes(), body)
+                if mode == "dual":
+                    legacy = json.loads((out/"catalog.json").read_bytes())
+                    self.assertEqual([g["sessions"] for g in legacy["games"]], [policy, policy])
 
     def test_missing_or_damaged_remote_input_fails_closed(self):
         _,files=self.fixture()

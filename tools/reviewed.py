@@ -171,7 +171,7 @@ def materialize(record, private, work, key, cert, sign, original=None, published
     if flags:
         meta.pop("world", None)
         meta["sessions"] = dict(max_players=flags >> 8 & 255, player_create=bool(flags & 1),
-                                relay=bool(flags & 2), wasm=bool(flags & 4), save=bool(flags & 8))
+                                relay=bool(flags & 2), wasm=bool(flags & 4))
     body += Path(cert).read_bytes() if cert else b""
     package = folder / (game + ".arc")
     package.write_bytes(body + sign(body, key))
