@@ -118,6 +118,17 @@ class StoreBuildCompatibility(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, err):
                     reviewed.checked_body(fixture(sdk_patch=9, **change), "test-game")
 
+    def test_sdk_0110_needs_abi_02_and_os_0152(self):
+        facts = reviewed.checked_body(fixture(sdk_patch=10, abi_minor=2, floor_patch=52), "test-game")[3]
+        self.assertEqual((facts["sdk_version"], facts["min_system_floor"]), ("0.1.10", "0.1.52"))
+        for change, err in (
+            (dict(abi_minor=2, floor_patch=51), "floor is too low"),
+            (dict(abi_minor=1, floor_patch=52), "ABI does not match"),
+        ):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, err):
+                    reviewed.checked_body(fixture(sdk_patch=10, **change), "test-game")
+
     def test_reviewed_sessions_metadata_omits_retired_key(self):
         blob = fixture(sdk_patch=9, required=True, sessions=True)
         digest = hashlib.sha512(blob).hexdigest()

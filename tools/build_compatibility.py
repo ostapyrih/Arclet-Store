@@ -14,12 +14,15 @@ CURRENT_SDK_TEXT = ".".join(map(str, CURRENT_SDK))
 CLOUD_FILES_SDK = (0, 1, 7)
 RUNTIME_SDK = (0, 1, 8)
 SESSIONS_SDK = (0, 1, 9)
-FILES_COMPATIBLE_SDKS = (CLOUD_FILES_SDK, RUNTIME_SDK, SESSIONS_SDK)
+FRAME_SDK = (0, 1, 10)  # the frame API: native ABI 0.2, Arclet OS 0.1.52 or newer
+FILES_COMPATIBLE_SDKS = (CLOUD_FILES_SDK, RUNTIME_SDK, SESSIONS_SDK, FRAME_SDK)
 CLOUD_FILES_BIT = 1 << 10
 CLOUD_FILES_FLOOR = (0, 1, 48)
 CLOUD_DATABASE_BIT = 1 << 9
 CLOUD_DATABASE_FLOOR = (0, 1, 43)
 SDK_FLOOR, SDK_ABI = (0, 1, 36), (0, 1)
+# SDK -> (OS floor, native ABI) where it differs from the defaults above.
+SDK_RULES = {FRAME_SDK: ((0, 1, 52), (0, 2))}
 
 
 def names(mask, labels):
@@ -43,10 +46,11 @@ def read(blob, manifest, end, abi):
     if not any(floor) or max(floor) > 255 or floor > minimum or flags != int(minimum > floor):
         raise ValueError("invalid minimum Arclet OS version or compatibility floor")
     if sdk not in (CURRENT_SDK, *FILES_COMPATIBLE_SDKS):
-        raise ValueError(f"new releases require Arclet SDK {CURRENT_SDK_TEXT}, 0.1.7, 0.1.8 or 0.1.9")
-    if abi != SDK_ABI:
+        raise ValueError(f"new releases require Arclet SDK {CURRENT_SDK_TEXT}, 0.1.7, 0.1.8, 0.1.9 or 0.1.10")
+    sdk_floor, sdk_abi = SDK_RULES.get(sdk, (SDK_FLOOR, SDK_ABI))
+    if abi != sdk_abi:
         raise ValueError("package ABI does not match the pinned SDK version")
-    if floor < SDK_FLOOR:
+    if floor < sdk_floor:
         raise ValueError("minimum Arclet OS compatibility floor is too low for the pinned SDK version")
     if hashlib.sha256(blob[:end + 28]).digest() != blob[end + 28:end + C_BYTES]:
         raise ValueError("build compatibility does not match package bytes")
