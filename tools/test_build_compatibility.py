@@ -143,6 +143,14 @@ class StoreBuildCompatibility(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, err):
                     reviewed.checked_body(fixture(sdk_patch=patch, **change), "test-game")
 
+    def test_sdk_0112_packs_3d_games(self):
+        facts = reviewed.checked_body(fixture(sdk_patch=12, abi_minor=3, floor_patch=54, r3d=True, required=True),
+                                      "test-game")[3]
+        self.assertEqual((facts["sdk_version"], facts["min_system_floor"]), ("0.1.12", "0.1.54"))
+        self.assertIn("3d", facts["requires"]["features"])
+        with self.assertRaisesRegex(ValueError, "ABI does not match"):
+            reviewed.checked_body(fixture(sdk_patch=12, abi_minor=2, floor_patch=54), "test-game")
+
     def test_reviewed_sessions_metadata_omits_retired_key(self):
         blob = fixture(sdk_patch=9, required=True, sessions=True)
         digest = hashlib.sha512(blob).hexdigest()
