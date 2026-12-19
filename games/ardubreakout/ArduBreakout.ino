@@ -13,6 +13,7 @@
  */
 
 #include <Arduboy2.h>
+#include <arclet/arclet.h>
 
 // block in EEPROM to save high scores
 #define EE_FILE 2
@@ -94,14 +95,16 @@ void loop()
 
   //Title screen loop switches from title screen
   //and high scores until FIRE is pressed
-  while (!start)
+  while (!start && arc::running())
   {
     start = titleScreen();
-    if (!start)
+    if (!start && arc::running())
     {
       start = displayHighScores(EE_FILE);
     }
   }
+
+  if (!arc::running()) return;
 
   //Initial level draw
   if (!initialDraw)
@@ -127,6 +130,7 @@ void loop()
     {
       oldpad2 = false; //Forces pad loop 2 to run once
       pause();
+      if (!arc::running()) return;
     }
 
     oldpad = pad;
@@ -141,9 +145,11 @@ void loop()
   else
   {
     drawGameOver();
+    if (!arc::running()) return;
     if (score > 0)
     {
       enterHighScore(EE_FILE);
+      if (!arc::running()) return;
     }
 
     arduboy.clear();
@@ -373,7 +379,8 @@ void drawGameOver()
   arduboy.print("Score: ");
   arduboy.print(score);
   arduboy.display();
-  arduboy.delayShort(4000);
+  for (int i = 0; i < 40 && arc::running(); ++i)
+    arduboy.delayShort(100);
 }
 
 void pause()
@@ -385,8 +392,9 @@ void pause()
   arduboy.setCursor(52, 45);
   arduboy.print("PAUSE");
   arduboy.display();
-  while (paused)
+  while (paused && arc::running())
   {
+    arduboy.display();
     arduboy.delayShort(150);
     //Unpause if FIRE is pressed
     pad2 = arduboy.pressed(A_BUTTON) || arduboy.pressed(B_BUTTON);
@@ -445,7 +453,7 @@ void newLevel()
 //Used to delay images while reading button input
 boolean pollFireButton(int n)
 {
-  for(int i = 0; i < n; i++)
+  for(int i = 0; i < n && arc::running(); i++)
   {
     arduboy.delayShort(15);
     pad = arduboy.pressed(A_BUTTON) || arduboy.pressed(B_BUTTON);
@@ -563,7 +571,7 @@ void enterInitials()
   initials[1] = ' ';
   initials[2] = ' ';
 
-  while (true)
+  while (arc::running())
   {
     arduboy.display();
     arduboy.clear();
@@ -693,6 +701,7 @@ void enterHighScore(byte file)
     if (score > tmpScore)
     {
       enterInitials();
+      if (!arc::running()) return;
       for(byte j = i; j < 7; j++)
       {
         hi = EEPROM.read(address + (5*j));
