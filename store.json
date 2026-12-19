@@ -7,20 +7,9 @@
   "games": [
     "arclet:apps/store",
     "arclet:apps/j2me",
-    "arclet:drivers/soft3d",
-    "games/ardubreakout",
-    "arclet:games/arduventure"
+    "arclet:drivers/soft3d"
   ],
-  "published_builds": {
-    "ardubreakout": {
-      "version": "0.1.1",
-      "source": "games/ardubreakout"
-    },
-    "arduventure": {
-      "version": "1.0.2",
-      "source": "games/arduventure"
-    }
-  },
+  "published_builds": {},
   "system_apps": [
     "store",
     "j2me"

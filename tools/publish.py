@@ -246,6 +246,10 @@ def main():
         previous_site = work / "frozen-pages"
         previous = published_baseline.restore(a.published_base, previous_site, root, ed25519.verify, public_base)
         frozen = {row["id"]: row for row in previous["games"] if row.get("kind") != "system"}
+        # ABI 1.0: only builds still in the review registry carry over; pre-1.0 games
+        # were removed from it and come back when they are rebuilt and reviewed again.
+        reviewed_ids = set(json.loads(registry.read_text())) if registry.exists() else set()
+        frozen = {gid: row for gid, row in frozen.items() if gid in reviewed_ids or gid in published}
         entries, packages = reviewed.prepare(registry, sources, published, a, work, arcrelease.sign, frozen)
         games = []
         for gid, (src, meta) in sources.items():
