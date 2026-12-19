@@ -13,6 +13,7 @@ HEAD = struct.Struct("<IHHII3H3B3B")  # magic .. os_floor
 ID_AT, AUTHOR_AT = 152, 260
 INTERFACES_AT, MAX_INTERFACES, REQUIRED = 72, 20, 0x8000
 ONLINE = 12
+PERMISSIONS = ("net", "cloud-database", "cloud-files")  # ArcManifest.permissions bits
 ABI = (1, 0)
 OS_FLOOR = (0, 2, 0)
 SUPPORTED_SDKS = ((0, 2, 0),)
@@ -24,7 +25,7 @@ def version(parts):
 
 
 def interfaces(blob, manifest):
-    count = blob[manifest + 61]
+    count = blob[manifest + 43]
     if count > MAX_INTERFACES:
         raise ValueError("invalid interface list")
     return [struct.unpack_from("<HH", blob, manifest + INTERFACES_AT + 4 * i) for i in range(count)]
@@ -51,6 +52,8 @@ def read(blob, manifest, end, abi):
     interfaces(blob, manifest)
     return end, {
         "sdk_version": version(sdk), "min_system": version(minimum), "min_system_floor": version(floor),
+        "permissions": [name for bit, name in enumerate(PERMISSIONS)
+                        if struct.unpack_from("<I", blob, manifest + 52)[0] & (1 << bit)],
         "manifest": blob[manifest:manifest + MANIFEST_SIZE].hex(),
     }
 
