@@ -27,6 +27,23 @@ SUMMARY_FIELDS = ("genre", "version", "size", "arch", "min_system", "abi",
                   "display", "requires", "icon_base64", "cover", "kind")
 
 
+# What a console picks a driver by (Arclet os/kernel/loader/driver_pick.h): the interface it
+# provides at a version, the hardware it needs and a priority. A record without them would
+# be skipped by every console, so it is not published.
+DRIVER_PROVIDES = {"render3d"}
+DRIVER_HARDWARE = {"color-display", "mono-display", "psram", "sd", "speaker", "piezo", "wifi", "gamepad"}
+
+
+def check_driver(game):
+    d = game.get("driver")
+    if (not isinstance(d, dict) or set(d) != {"provides", "version", "priority", "hardware"}
+            or d["provides"] not in DRIVER_PROVIDES
+            or type(d["version"]) is not int or not 1 <= d["version"] <= 255
+            or type(d["priority"]) is not int or not 0 <= d["priority"] <= 65535
+            or not isinstance(d["hardware"], list) or len(set(d["hardware"])) != len(d["hardware"])
+            or not set(d["hardware"]) <= DRIVER_HARDWARE):
+        raise ValueError(f"driver {game.get('id')!r}: what it provides, its version, priority and hardware")
+
 def wire(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
@@ -85,6 +102,8 @@ def normalized_records(catalog, public_base):
                 raise ValueError("invalid catalog game icon") from e
             if len(raw) != 256 or base64.b64encode(raw).decode() != game["icon_base64"]:
                 raise ValueError("invalid catalog game icon")
+        if game.get("kind") == "driver":
+            check_driver(game)
         if game.get("kind") in ("system", "driver"):  # drivers come with the system list
             system.append(game)
         elif game.get("kind") in (None, "", "game"):
