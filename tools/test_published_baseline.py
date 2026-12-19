@@ -14,14 +14,14 @@ import published_baseline as baseline
 import publish
 import reviewed
 from test_catalog_v1 import ROOT, game, sign, verify
-from test_build_compatibility import fixture
+from abi_fixture import package as fixture
 
 
 class PublishedBaseline(unittest.TestCase):
     def fixture(self):
         # Use a valid historical container, unchanged when frozen. Real
         # production signatures and package hashes get checked on live restore.
-        old_artifact = fixture(sdk_patch=3)
+        old_artifact = fixture(sdk=(0, 1, 12))
         digest = hashlib.sha512(old_artifact).hexdigest()
         row = game(1, size=len(old_artifact), sha512=digest, review_id=7,
                    listing_review_id=12, build_sha512="e"*128, downloads={})
@@ -71,7 +71,7 @@ class PublishedBaseline(unittest.TestCase):
             saved.parent.mkdir(parents=True)
             saved.write_bytes(bytes_)
             with patch.dict(os.environ,REVIEWED_RELEASE=json.dumps(record)):
-                with self.assertRaisesRegex(ValueError,"require Arclet SDK 0.1.6"):
+                with self.assertRaisesRegex(ValueError,"require Arclet SDK 0.2.0"):
                     reviewed.prepare(registry,{}, {},args,site,sign,{row["id"]:public["games"][0]})
             self.assertFalse(registry.exists())
 
