@@ -85,7 +85,7 @@ def normalized_records(catalog, public_base):
                 raise ValueError("invalid catalog game icon") from e
             if len(raw) != 256 or base64.b64encode(raw).decode() != game["icon_base64"]:
                 raise ValueError("invalid catalog game icon")
-        if game.get("kind") == "system":
+        if game.get("kind") in ("system", "driver"):  # drivers come with the system list
             system.append(game)
         elif game.get("kind") in (None, "", "game"):
             games.append(game)

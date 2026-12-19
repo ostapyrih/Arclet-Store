@@ -235,8 +235,10 @@ def main():
         for gid, (src, meta) in sources.items():
             if gid in packages or gid in frozen:
                 continue
-            if gid not in cfg.get("system_apps", []) or meta.get("kind") != "system":
-                sys.exit(f"publish: {gid}: expected a system app or a Developer Console build")
+            system_app = gid in cfg.get("system_apps", []) and meta.get("kind") == "system"
+            driver = gid in cfg.get("drivers", []) and meta.get("kind") == "driver"
+            if not (system_app or driver):
+                sys.exit(f"publish: {gid}: expected a system app, a driver or a Developer Console build")
             print(f"publish: building {gid}", flush=True)
             package = Path(arclet, "build", "games", gid + ".arc")
             package.unlink(missing_ok=True)
