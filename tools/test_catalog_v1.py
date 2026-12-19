@@ -128,6 +128,13 @@ class PagedCatalog(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "system catalog"):
             v1.documents(dict(self.catalog, games=[game(1, kind="system", other_field="x" * 17000)]))
 
+    def test_drivers_travel_with_the_system_list(self):
+        result = v1.documents(dict(self.catalog, games=[game(1), game(2, kind="driver"), game(3, kind="system")]))
+        prefix = next(k for k in result if k.endswith("system.json"))[:-len("system.json")]
+        system = json.loads(result[prefix + "system.json"])
+        self.assertEqual({g["kind"] for g in system["games"]}, {"driver", "system"})
+        self.assertNotIn(b'"driver"', b"".join(v for k, v in result.items() if "page" in k))
+
     def test_empty_game_index_and_system_bundle(self):
         self.catalog["games"] = [game(1, kind="system")]
         v1.write(self.site, self.catalog, None, b"", sign)
