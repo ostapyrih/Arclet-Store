@@ -23,7 +23,7 @@ INDEX_BYTES = 1024
 MAX_GAMES = 4096
 MAX_SYSTEM = 8
 REVISION = re.compile(r"[0-9a-f]{64}")
-SUMMARY_FIELDS = ("genre", "version", "size", "arch", "min_system", "abi",
+SUMMARY_FIELDS = ("genre", "version", "size", "arch", "min_system", "abi", "manifest",
                   "display", "requires", "icon_base64", "cover", "kind")
 
 

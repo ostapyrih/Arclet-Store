@@ -48,11 +48,13 @@ def seed_legacy_genres(catalog):
 def checked_body(blob, game):
     magic, fmt, header, off, size, table, count, reserved = HEADER.unpack_from(blob)
     end = table + count * SEGMENT.size
-    if (magic != b"ACL0" or fmt or header != HEADER.size or off != header
-            or size != 256 or table != off + size or not 1 <= count <= 4 or end > len(blob)):
+    if magic != b"ACL0" or fmt != 1:
+        raise ValueError(f"not an ABI 1.0 package: rebuild with Arclet SDK {build_compatibility.CURRENT_SDK_TEXT}")
+    if (header != HEADER.size or off != header or size != build_compatibility.MANIFEST_SIZE
+            or table != off + size or not 1 <= count <= 4 or end > len(blob)):
         raise ValueError("invalid package layout")
-    if (blob[off:off+8] != b"ARCM\0\0\0\1" or blob[off+48:off+76].rstrip(b"\0") != game.encode()
-            or blob[table-4:table] != b"\0" * 4):
+    gid = blob[off + build_compatibility.ID_AT:off + build_compatibility.ID_AT + 28].rstrip(b"\0")
+    if blob[off:off+4] != b"ARCM" or gid != game.encode() or struct.unpack_from("<I", blob, off + 12)[0] != 0:
         raise ValueError("expected an ordinary game with the reviewed Game ID")
     version, = struct.unpack_from("<I", blob, off + 8)
     if not 1 <= version <= 0xFFFFFF:
@@ -76,7 +78,7 @@ def checked_body(blob, game):
                 raise ValueError("invalid native entry point")
         else:
             raise ValueError("unknown architecture")
-    sessions = bool(struct.unpack_from("<I", blob, off+24)[0] & 256)
+    sessions = build_compatibility.lists(blob, off, build_compatibility.ONLINE) and bool(reserved)
     if sessions or reserved:
         if (not sessions or reserved & 0xffff00f0 != 0x53010000 or not 1 <= (reserved >> 8 & 255) <= 32
                 or not reserved & 6 or bool(reserved & 4) != (128 in seen) or reserved & 8 and 128 not in seen):
@@ -90,7 +92,7 @@ def checked_body(blob, game):
         or len(trailer) == 200 and trailer[:4] == b"ARCC" and trailer[128:132] == b"ARSG"
     ):
         raise ValueError("invalid package signature envelope")
-    author = blob[off+156:off+188].rstrip(b"\0").decode()
+    author = blob[off + build_compatibility.AUTHOR_AT:off + build_compatibility.AUTHOR_AT + 32].rstrip(b"\0").decode()
     return blob[:end], (version >> 16, version >> 8 & 255, version & 255), author, compatibility
 
 
