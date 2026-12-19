@@ -30,6 +30,9 @@ def game(n, **kwargs):
     return row
 
 
+DRIVER = {"provides": "render3d", "version": 1, "priority": 0, "hardware": ["color-display"]}
+
+
 class PagedCatalog(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -128,8 +131,14 @@ class PagedCatalog(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "system catalog"):
             v1.documents(dict(self.catalog, games=[game(1, kind="system", other_field="x" * 17000)]))
 
+    def test_a_driver_says_what_it_provides_and_needs(self):
+        for bad in (None, dict(DRIVER, provides="gpu"), dict(DRIVER, version=0), dict(DRIVER, priority=-1),
+                    dict(DRIVER, hardware=["laser"]), {k: v for k, v in DRIVER.items() if k != "hardware"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                v1.documents(dict(self.catalog, games=[game(1), game(2, kind="driver", driver=bad)]))
+
     def test_drivers_travel_with_the_system_list(self):
-        result = v1.documents(dict(self.catalog, games=[game(1), game(2, kind="driver"), game(3, kind="system")]))
+        result = v1.documents(dict(self.catalog, games=[game(1), game(2, kind="driver", driver=DRIVER), game(3, kind="system")]))
         prefix = next(k for k in result if k.endswith("system.json"))[:-len("system.json")]
         system = json.loads(result[prefix + "system.json"])
         self.assertEqual({g["kind"] for g in system["games"]}, {"driver", "system"})
