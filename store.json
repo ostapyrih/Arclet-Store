@@ -27,5 +27,10 @@
   ],
   "drivers": [
     "soft3d"
+  ],
+  "unlisted_games": [
+    "award-board-canary",
+    "cloud-db-canary",
+    "multiplayer-canary"
   ]
 }

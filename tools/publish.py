@@ -123,6 +123,14 @@ def write_site(out, catalog, key, cert, sign, listings=None, *, mode="v1-only", 
         "install from Store on the console.</p>"
         f"<table><tr><th>Game</th><th>Version</th><th>About</th><th></th></tr>{rows}</table>\n")
 
+def apply_store_visibility(catalog, unlisted):
+    """Hide selected games from discovery without deleting builds or review records."""
+    return dict(catalog, games=[
+        row for row in catalog["games"]
+        if row.get("kind") in ("system", "driver") or row["id"] not in unlisted
+    ])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arclet", required=True)
@@ -141,6 +149,13 @@ def main():
     key = os.path.abspath(a.key) if a.key else None
     cert = os.path.abspath(a.cert) if a.cert else None
     cfg = json.loads((Path(HERE) / "store.json").read_text(encoding="utf-8"))
+    unlisted = cfg.get("unlisted_games", [])
+    if not isinstance(unlisted, list) or any(
+        not isinstance(game, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", game)
+        for game in unlisted
+    ):
+        ap.error("unlisted_games must be a list of game IDs")
+    unlisted = set(unlisted)
     mode = cfg.get("catalog_mode", "v1-only")
     if mode not in ("dual", "v1-only"):
         ap.error("catalog_mode must be dual or v1-only")
@@ -204,7 +219,8 @@ def main():
         if fields != listing_reviews.build_fields(catalog) or packages != listing_reviews.package_integrity(catalog, site):
             raise ValueError("listing-only publishing must not change any game package")
         catalog["date"] = datetime.date.today().isoformat()
-        write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records),
+        write_site(out, apply_store_visibility(catalog, unlisted), key, cert, arcrelease.sign,
+                   listing_reviews.effective_records(listing_records),
                    mode=mode, public_base=public_base)
         listing_registry.write_text(json.dumps(listing_records, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
                                     encoding="utf-8")
@@ -284,7 +300,8 @@ def main():
     listing_reviews.overlay(catalog, listing_reviews.effective_records(listing_records), Path(a.builds) if a.builds else None,
                             Path(out), arccatalog.encode_icon, a.base_url)
     listing_reviews.package_integrity(catalog, Path(out))
-    write_site(out, catalog, key, cert, arcrelease.sign, listing_reviews.effective_records(listing_records),
+    write_site(out, apply_store_visibility(catalog, unlisted), key, cert, arcrelease.sign,
+                   listing_reviews.effective_records(listing_records),
                    mode=mode, public_base=public_base)
     print(f"publish: {out}: {len(catalog['games'])} games")
     if os.environ.get("REVIEWED_RELEASE"):
