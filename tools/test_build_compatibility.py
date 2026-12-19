@@ -10,12 +10,12 @@ import unittest
 import reviewed
 
 
-def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False, files=False, sessions=False):
+def fixture(sdk_patch=6, abi_minor=1, floor_patch=36, cloud=False, required=False, files=False, sessions=False, r3d=False):
     body = bytearray(320)
     reviewed.HEADER.pack_into(body, 0, b"ACL0", 0, 28, 28, 256, 284, 1, 0x53010403 if sessions else 0)
     struct.pack_into("<4sHHIBBBBIIII", body, 28, b"ARCM", 0, 256, 0x010000, 1, 3, 2, 4,
                      16, 48, 1, 3)
-    features = (512 if cloud else 0) | (1024 if files else 0) | (256 if sessions else 0)
+    features = (512 if cloud else 0) | (1024 if files else 0) | (256 if sessions else 0) | (2048 if r3d else 0)
     if features:
         struct.pack_into("<II", body, 52, 1 | (features if required else 0), 3 | features)
     body[76:85] = b"test-game"
@@ -128,6 +128,20 @@ class StoreBuildCompatibility(unittest.TestCase):
             with self.subTest(change=change):
                 with self.assertRaisesRegex(ValueError, err):
                     reviewed.checked_body(fixture(sdk_patch=10, **change), "test-game")
+
+    def test_sdk_0111_needs_abi_03_and_os_0154(self):
+        facts = reviewed.checked_body(fixture(sdk_patch=11, abi_minor=3, floor_patch=54, r3d=True, required=True),
+                                      "test-game")[3]
+        self.assertEqual((facts["sdk_version"], facts["min_system_floor"]), ("0.1.11", "0.1.54"))
+        self.assertIn("3d", facts["requires"]["features"])
+        for patch, change, err in (
+            (11, dict(abi_minor=3, floor_patch=53), "floor is too low"),
+            (11, dict(abi_minor=2, floor_patch=54), "ABI does not match"),
+            (10, dict(abi_minor=2, floor_patch=52, r3d=True), "3D requires"),
+        ):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, err):
+                    reviewed.checked_body(fixture(sdk_patch=patch, **change), "test-game")
 
     def test_reviewed_sessions_metadata_omits_retired_key(self):
         blob = fixture(sdk_patch=9, required=True, sessions=True)
