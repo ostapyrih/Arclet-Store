@@ -32,12 +32,11 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.archived_source_bytes == '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,8 +45,6 @@ jobs:
         id: mode
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
-          ARCLET_STORE_ARCHIVED_SOURCE_BYTES: ${{ inputs.archived_source_bytes }}
-          ARCLET_STORE_SOURCE_ORIGIN: ${{ vars.ARCLET_STORE_SOURCE_ORIGIN }}
           RESTORE_LEGACY_ICONS: ${{ inputs.restore_legacy_icons }}
           EVENT: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
@@ -71,9 +68,6 @@ jobs:
           icons = os.environ["RESTORE_LEGACY_ICONS"] == "true"
           if icons and release:
               raise SystemExit("Icon repair cannot be combined with a Developer Console release.")
-          archived = os.environ["ARCLET_STORE_ARCHIVED_SOURCE_BYTES"]
-          if archived:
-              raise SystemExit("Archived releases require the pinned archive workflow; bootstrap publishes only existing catalog content.")
           print("mode=" + ("icons" if icons else "listing" if release.get("kind") == "listing" else "full"))
           PY
       - name: Developer Console builds
@@ -146,8 +140,6 @@ jobs:
       - name: Build and sign
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
-          ARCLET_STORE_ARCHIVED_SOURCE_BYTES: ${{ inputs.archived_source_bytes }}
-          ARCLET_STORE_SOURCE_ORIGIN: ${{ vars.ARCLET_STORE_SOURCE_ORIGIN }}
         run: |
           args=()
           case "${{ steps.mode.outputs.mode }}" in
@@ -170,8 +162,23 @@ jobs:
           path: site
           retention-days: 90
 
+  archive:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.archived_source_bytes != ''
+    uses: ostapyrih/Arclet-Store/.github/workflows/publish-archived.yml@a75ddcd1406a15da81138e1fe2c44ffde425595d
+    permissions:
+      contents: write
+      id-token: write
+    secrets:
+      ARCLET_BUILD_READ_KEY: ${{ secrets.ARCLET_BUILD_READ_KEY }}
+      ARCLET_STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
+      ARCLET_STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
+
   deploy:
-    needs: build
+    needs: [build, archive]
+    if: >-
+      always() &&
+      ((needs.build.result == 'success' && needs.archive.result == 'skipped') ||
+       (needs.build.result == 'skipped' && needs.archive.result == 'success'))
     runs-on: ubuntu-latest
     environment:
       name: github-pages
