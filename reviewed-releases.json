@@ -22,6 +22,30 @@
     "title": "ArduBreakout",
     "title_en": "ArduBreakout"
   },
+  "arduventure": {
+    "assets": {
+      "cover": "0c432f7026a13bde088768b503efa22cfad5cd20567153938033b0caf929ee56f3962f295a859ac60d8794e19ff64c5cf069454c9dcb2756b95f9d80bc3bcc7d.png",
+      "screen1": "847c6e822d3d74503dd3ac4cff0649f004b34137ec9b0264005f0327f1985cd988aa4a40e2f8283883011175d30bb93d84880fa87c9d863f9f91df72d8d8ad3c.png",
+      "screen2": "011d6c35b074668cd4983f59c850fa9ca72befd6f5bb3feb356ae1dbc3cf72ee8f4f326abb770c09fbe8380f5e4bf2ef61e9f43df92bd394f38213af4ed56602.png",
+      "screen3": "1ffbcc16fdbbaca612278dff944a5d26ade41ca88e10aeb9ab98cc8fcedab3ba8890f669843a3adc3c177d73f8d48b192beae8f4d627abff12fd38615709bc09.png"
+    },
+    "compatibility": {
+      "manifest": "4152434d0100640103000100000000000000020000000002000002000303800040000707000000000000000a000000000000000000000000000000000000000000000000000000000180000102800001038000010480000105800001068000010780000108800001098000010f800001000000000000000000000000000000000000000000000000000000000000000000000000000000006172647576656e7475726500000000000000000000000000000000004172647576656e747572650000000000000000000000000000000000000000004172647576656e74757265000000000000000000000000000000000000000000000000000000000000000000000000005445414d20612e722e672e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "min_system": "0.2.0",
+      "min_system_floor": "0.2.0",
+      "permissions": [],
+      "sdk_version": "0.2.0"
+    },
+    "description": "Безкоштовний неофіційний порт повної рольової пригоди Arduventure 1.0.1 від TEAM a.r.g. для Arclet. Досліджуй світ, спілкуйся з його мешканцями, бийся з монстрами, знаходь предмети й підвищуй рівень.\n\nОригінальна гра й матеріали © TEAM a.r.g. MIT поширюється на код, не на оригінальний арт чи сюжет.\nКод порту Arclet і примітки: https://github.com/ostapyrih/Arclet/tree/f1ef9cce8373136eb2063a13c640963cf35851d2/games/arduventure\nПотрібна Arclet OS 0.2.0 або новіша.",
+    "description_en": "Free, unofficial native Arclet port of the complete Arduventure 1.0.1 action RPG by TEAM a.r.g. Explore the world, talk to its people, fight monsters, find items and level up.\n\nOriginal game and assets © TEAM a.r.g. MIT applies to the source code, not to the original art or story.\nArclet port and notices: https://github.com/ostapyrih/Arclet/tree/f1ef9cce8373136eb2063a13c640963cf35851d2/games/arduventure\nRequires Arclet OS 0.2.0 or newer.",
+    "game": "arduventure",
+    "genre": "rpg",
+    "id": 14,
+    "publisher": "Thulaak",
+    "sha512": "b6e7a38cdfa72e67ea405a0146c58929174d617fe0b0d6b856910b6ed42436de2c7e7652f8d335234dea356951d7256529372df229e9bb83254d6e64d4e6b484",
+    "title": "Arduventure",
+    "title_en": "Arduventure"
+  },
   "microcity": {
     "assets": {
       "cover": "1b40233af2fdbc1a5dc9100d9055807f4739c75a35db2feea11ec5d1cbd4f87a21d90fbadd454a97b4eb7e2d1fba184f5c7e1b3e9fa6c32851c63a59f324d4d7.png",
