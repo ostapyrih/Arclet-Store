@@ -36,13 +36,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - name: Select publishing mode
         id: mode
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
           RESTORE_LEGACY_ICONS: ${{ inputs.restore_legacy_icons }}
+          EVENT: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
+          # The one commit introducing this repair must not rebuild games.
+          # Compare the complete push (works for merge and squash), and never
+          # activate again once the dispatch option exists in the old workflow.
+          if [ "$EVENT" = push ] && [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git fetch --no-tags --depth=1 origin "$BEFORE_SHA"
+            changed=$(git diff --name-only "$BEFORE_SHA" HEAD | LC_ALL=C sort)
+            expected=$(printf '%s\n' .github/workflows/publish.yml README.md tools/legacy_icons.py tools/publish.py tools/test_legacy_icons.py | LC_ALL=C sort)
+            old_workflow=$(git show "$BEFORE_SHA:.github/workflows/publish.yml")
+            if [ "$changed" = "$expected" ] && ! grep -q '^      restore_legacy_icons:' <<< "$old_workflow"; then
+              export RESTORE_LEGACY_ICONS=true
+            fi
+          fi
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           release = json.loads(os.environ["REVIEWED_RELEASE"] or "{}")
