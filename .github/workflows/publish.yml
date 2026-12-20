@@ -73,20 +73,7 @@ jobs:
               raise SystemExit("Icon repair cannot be combined with a Developer Console release.")
           archived = os.environ["ARCLET_STORE_ARCHIVED_SOURCE_BYTES"]
           if archived:
-              from pathlib import Path
-              import sys
-              sys.path.insert(0, "tools")
-              from archived_source import ArchivedSource, SourceError, source_reference
-              try:
-                  source_reference(release)
-                  ArchivedSource(archived, os.environ["ARCLET_STORE_SOURCE_ORIGIN"])
-              except SourceError as exc:
-                  raise SystemExit(str(exc)) from None
-              config = json.loads(Path("store.json").read_text())
-              if (os.environ["EVENT"] != "workflow_dispatch" or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
-                      or release.get("kind") == "listing" or icons
-                      or config.get("catalog_v2") is not True or "catalog_replay_revision" in config):
-                  raise SystemExit("Archived source requires a reviewed build dispatch and catalog_v2 enabled.")
+              raise SystemExit("Archived releases require the pinned archive workflow; bootstrap publishes only existing catalog content.")
           print("mode=" + ("icons" if icons else "listing" if release.get("kind") == "listing" else "full"))
           PY
       - name: Developer Console builds
@@ -101,7 +88,14 @@ jobs:
         run: |
           repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
           ref=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["ref"])')
-          git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
+          if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            git init --quiet ../arclet
+            git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$repo" "$ref"
+            git -C ../arclet checkout --detach FETCH_HEAD
+            test "$(git -C ../arclet rev-parse HEAD)" = "$ref"
+          else
+            git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
