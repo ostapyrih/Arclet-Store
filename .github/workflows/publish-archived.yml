@@ -1,0 +1,115 @@
+# Call only by the literal commit SHA of this file; see tools/pin_archive_workflow.py.
+name: Publish archived native game
+on:
+  workflow_call:
+    secrets:
+      ARCLET_BUILD_READ_KEY:
+        required: true
+      ARCLET_STORE_KEY:
+        required: true
+      ARCLET_STORE_CERT:
+        required: true
+
+permissions: {}
+
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Require immutable called workflow and original protected-main dispatch
+        env:
+          JOB_REF: ${{ job.workflow_ref }}
+          JOB_SHA: ${{ job.workflow_sha }}
+        run: |
+          test "$GITHUB_REPOSITORY" = ostapyrih/Arclet-Store
+          test "$GITHUB_WORKFLOW_REF" = ostapyrih/Arclet-Store/.github/workflows/publish.yml@refs/heads/main
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          [[ "$JOB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$JOB_REF" = "ostapyrih/Arclet-Store/.github/workflows/publish-archived.yml@$JOB_SHA"
+      - name: Load immutable publisher code at the callee commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ostapyrih/Arclet-Store
+          ref: ${{ job.workflow_sha }}
+          path: publisher
+          persist-credentials: false
+      - name: Read current Store review records without executing caller checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ostapyrih/Arclet-Store
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            /reviewed-releases.json
+            /reviewed-listings.json
+          sparse-checkout-cone-mode: false
+          path: state
+      - name: Load immutable signer tools and public trust root
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ostapyrih/Arclet
+          ref: 3798af103c244b7028211f26188b7715b382ef3d
+          sparse-checkout: |
+            /os/tools/
+            /keys/project.pub
+          sparse-checkout-cone-mode: false
+          path: arclet-tools
+          persist-credentials: false
+      - name: Load reviewed media, never build executable code from the private checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          repository: ${{ vars.ARCLET_BUILD_REPO }}
+          ssh-key: ${{ secrets.ARCLET_BUILD_READ_KEY }}
+          sparse-checkout: /assets/
+          sparse-checkout-cone-mode: false
+          path: private-media
+          persist-credentials: false
+      - name: Install hash-pinned image support
+        run: |
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/archive-venv"
+          printf '%s\n' 'Pillow==13.0.0 --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca' > "$RUNNER_TEMP/archive-requirements"
+          env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            "$RUNNER_TEMP/archive-venv/bin/python" -m pip --isolated install \
+            --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --no-deps \
+            -r "$RUNNER_TEMP/archive-requirements"
+      - name: Fetch and sign the approved game; preserve signed existing packages
+        env:
+          STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
+          STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
+        run: |
+          test -n "$STORE_KEY"
+          test -n "$STORE_CERT"
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/archive-key.XXXXXX")
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$STORE_KEY" > "$keydir/store.key"
+          printf '%s' "$STORE_CERT" | base64 -d > "$keydir/store.cert"
+          unset STORE_KEY STORE_CERT
+          "$RUNNER_TEMP/archive-venv/bin/python" -E -s publisher/tools/archive_job.py \
+            --state state --arclet arclet-tools --builds private-media \
+            --out site --key "$keydir/store.key" --cert "$keydir/store.cert"
+      - name: Record reviewed release without running repository hooks
+        run: |
+          cp publisher/reviewed-releases.json state/reviewed-releases.json
+          git -C state -c core.hooksPath=/dev/null add reviewed-releases.json
+          if ! git -C state diff --cached --quiet; then
+            git -C state -c core.hooksPath=/dev/null -c user.name=github-actions \
+              -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record reviewed game release"
+            git -C state -c core.hooksPath=/dev/null push origin HEAD:main
+          fi
+      - name: Prepare output archive (signed Pages files only)
+        run: tar --dereference --hard-dereference --directory site -cf "$RUNNER_TEMP/artifact.tar" .
+      # Deploy remains in publish.yml. Only final signed catalog/media and
+      # packages leave this job, never the source bytes or the OIDC bearer.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 90

@@ -16,6 +16,10 @@ on:
         description: Approved release record from Arclet Developer Console
         required: false
         type: string
+      archived_source_bytes:
+        description: Approved large build byte count from Arclet Network (normally empty)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,6 +37,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,6 +46,8 @@ jobs:
         id: mode
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
+          ARCLET_STORE_ARCHIVED_SOURCE_BYTES: ${{ inputs.archived_source_bytes }}
+          ARCLET_STORE_SOURCE_ORIGIN: ${{ vars.ARCLET_STORE_SOURCE_ORIGIN }}
           RESTORE_LEGACY_ICONS: ${{ inputs.restore_legacy_icons }}
           EVENT: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
@@ -64,6 +71,9 @@ jobs:
           icons = os.environ["RESTORE_LEGACY_ICONS"] == "true"
           if icons and release:
               raise SystemExit("Icon repair cannot be combined with a Developer Console release.")
+          archived = os.environ["ARCLET_STORE_ARCHIVED_SOURCE_BYTES"]
+          if archived:
+              raise SystemExit("Archived releases require the pinned archive workflow; bootstrap publishes only existing catalog content.")
           print("mode=" + ("icons" if icons else "listing" if release.get("kind") == "listing" else "full"))
           PY
       - name: Developer Console builds
@@ -78,7 +88,14 @@ jobs:
         run: |
           repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
           ref=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["ref"])')
-          git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
+          if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            git init --quiet ../arclet
+            git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$repo" "$ref"
+            git -C ../arclet checkout --detach FETCH_HEAD
+            test "$(git -C ../arclet rev-parse HEAD)" = "$ref"
+          else
+            git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -129,6 +146,8 @@ jobs:
       - name: Build and sign
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
+          ARCLET_STORE_ARCHIVED_SOURCE_BYTES: ${{ inputs.archived_source_bytes }}
+          ARCLET_STORE_SOURCE_ORIGIN: ${{ vars.ARCLET_STORE_SOURCE_ORIGIN }}
         run: |
           args=()
           case "${{ steps.mode.outputs.mode }}" in

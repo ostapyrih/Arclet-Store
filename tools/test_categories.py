@@ -16,6 +16,7 @@ class Categories(unittest.TestCase):
         game = "tiny"
         original_signed = abi_package(game)
         body = original_signed[:-72]
+        fixture_signature = b"ARSG" + bytes(range(68))
         digest = hashlib.sha512(original_signed).hexdigest()
         record = dict(id=1, game=game, sha512=digest, title="Tiny", description="",
                       compatibility=reviewed.checked_body(original_signed, game)[3])
@@ -32,9 +33,9 @@ class Categories(unittest.TestCase):
                     snapshot = dict(record, genre=genre) if genre is not None else record
                     original = (root, dict(author="Tester", version="0.9.9", genre="arcade"))
                     (listing, package), _ = reviewed.materialize(snapshot, private, folder, None, None,
-                                                                 lambda *_: b"signature", original=original)
+                                                                 lambda *_: fixture_signature, original=original)
                     self.assertEqual(json.loads((listing / "game.json").read_text())["genre"], genre or "arcade")
-                    self.assertEqual(package.read_bytes(), body + b"signature")
+                    self.assertEqual(package.read_bytes(), body + fixture_signature)
             with self.assertRaisesRegex(ValueError, "category"):
                 reviewed.materialize(dict(record, genre="unlisted"), private, root, None, None, lambda *_: b"")
 
