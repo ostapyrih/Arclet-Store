@@ -6,10 +6,8 @@ icon or an explicit removal always wins. New build reviews own their own icon.
 
 import base64
 
-# Only seed the initial public records: a later approved full release owns its
-# media, even when it deliberately has no icon.
-BOUNDARIES = {"ardubreakout": 0, "arduventure": 0, "microcity": 3, "tinydungeon": 5}
-
+# These are Store-owned defaults, not build-review media. An SDK/ABI rebuild
+# may change the review ID without changing the owner of the artwork.
 ART = {
     # Bright bricks, a bounce and a paddle.
     "ardubreakout": ({"B": 0x05, "R": 0xE5, "O": 0xF0, "G": 0x7C, "W": 0xFF, "T": 0x1F}, (
@@ -98,13 +96,15 @@ def default_icon(game_id):
 
 
 def seed(catalog, listing_records):
+    added = set()
     for game in catalog["games"]:
         game_id = game["id"]
-        if (game.get("kind", "game") != "game" or game_id not in ART or game.get("icon_base64")
-                or game.get("review_id", 0) > BOUNDARIES[game_id]):
+        if (game.get("kind") not in (None, "", "game") or game_id not in ART
+                or game.get("icon_base64")):
             continue
-        listing = listing_records.get(game_id)
-        if (listing and game.get("listing_review_id") == listing["id"]
-                and "icon" in listing.get("removed_assets", [])):
+        listing = listing_records.get(game_id, {})
+        if "icon" in listing.get("assets", {}) or "icon" in listing.get("removed_assets", []):
             continue
         game["icon_base64"] = default_icon(game_id)
+        added.add(game_id)
+    return added

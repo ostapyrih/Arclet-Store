@@ -193,3 +193,12 @@ bundle, revision, signed metadata and package digests. The existing listing
 workflow still downloads its last successful Pages artifact before calling this
 tool, so an expired artifact requires a fresh successful Store deployment
 before retrying a listing-only dispatch.
+
+### Restore Store-owned icons without rebuilding games
+
+Run **Publish** on `main` with `restore_legacy_icons` selected and no release
+record. The job restores the latest successful Pages artifact, verifies its
+signed catalog and package hashes, and signs a new catalog that adds only
+eligible Store-owned defaults. It does not use PlatformIO, check out private
+builds, or change any approval, package, cover, or listing text. A publisher
+icon or an explicit removal always wins.
