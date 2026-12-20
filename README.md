@@ -202,3 +202,105 @@ signed catalog and package hashes, and signs a new catalog that adds only
 eligible Store-owned defaults. It does not use PlatformIO, check out private
 builds, or change any approval, package, cover, or listing text. A publisher
 icon or an explicit removal always wins.
+
+
+## Optional v2 signed catalog
+
+The existing v1 site remains the default. In a coordinated rollout,
+`"catalog_v2": true` in `store.json` adds `/v2/index.json` with
+`format: 2` and independently signed, versioned pages/details/system bundle.
+The v1 index remains a genuine v1 catalog; it excludes a whole game if its main
+package or any architecture package exceeds 15,999,999 bytes. This keeps older
+consoles from rejecting the entire page without misstating any asset size.
+System apps and drivers keep the old size ceiling. A v2 game's final signed
+package, including the Store envelope, may be at most 134,217,728 bytes.
+
+Both catalogs refer to the same finalized assets. Once v2 exists, subsequent
+full, listing-only and icon-only builds start from its verified deployed
+revision and verify the corresponding v1 projection. A genuinely absent
+v2 index permits importing the old v1 baseline once; an invalid v2 signature,
+missing v2 child or disagreeing v1 projection stops the republish. Output
+continues to use the Pages Actions artifact (not checked-in .arc files) and is
+rejected over a 950,000,000-byte aggregate site budget.
+
+This does not unlock large Developer Console submissions. Ordinary dispatches
+still read private Git packages. The optional archived source path is only for
+approved packages above 100 MiB stored privately in Arclet Network:
+
+1. Enable the Network workload-only route first, for the immutable Store repo
+   ID and the exact trusted `publish.yml` workflow commit on protected
+   `main`. Keep the endpoint disabled until those pins are configured.
+2. Set the Store repository variable `ARCLET_STORE_SOURCE_ORIGIN` to
+   `https://arclet.ostapyrih.com` and explicitly enable `catalog_v2` in
+   `store.json`. The client accepts only that HTTPS origin. It never uses a
+   source URL supplied by a developer or entered in the reviewed release.
+3. After Network has durable approved dispatch metadata, it may dispatch
+   `publish.yml` with the usual immutable review JSON and separate
+   `archived_source_bytes` equal to the exact verified original byte count.
+   Network must register the GitHub-assigned run ID. Missing byte count keeps
+   the existing Git path. An archive request never falls back to Git.
+4. The build obtains a short-lived GitHub Actions OIDC token for audience
+   `arclet-store-builds`, and uses it only for
+   `GET /api/v1/internal/store-builds/{review}/{game}/{source_sha512}`.
+   Network authorizes the signed workload and checks the exact active
+   approved review and run. The publisher rejects redirects, length or digest
+   mismatches, bad signature envelopes or large inputs not backed by valid
+   streamed resources. Private bytes stage in temporary
+   storage, not in Git, a workflow source artifact or the public Pages output.
+   Store signing and catalog signatures remain unchanged. The catalog records
+   the finalized package's own digest and exact size, separately from the
+   original approved source hash. The existing private checkout still
+   supplies the reviewed game images.
+
+The website and Network publication reconciliation need signed v2 discovery
+before opening submissions/dispatch for large games absent from v1. A manual
+dispatch is not a substitute for Network approval and run registration.
+The direct workflow's `workflow_sha` is the run's source Git commit, not
+the hash of its YAML file: update the Network pin before the next archive
+dispatch when main advances, including a registry-only commit from the
+publisher itself. A future stable reusable-workflow pin may remove this
+operational requirement. If an archive build fails, retry from Network as a
+new authorized dispatch; GitHub's "Re-run jobs" keeps the run ID and is not
+authorized.
+
+### Unattended archive publishing with an immutable reusable job (not enabled)
+
+Prefer the optional `publish-archived.yml` reusable workflow over pinning the
+moving caller's `workflow_sha`. GitHub Cloud exposes the *called job's*
+`job.workflow_ref` and `job.workflow_sha` to the immutable job and signed
+`job_workflow_ref` / `job_workflow_sha` to Arclet Network. Ordinary
+registry-only commits can then advance protected main without rotating the
+workload pin. The Network verifier must use these exact simultaneously:
+
+- Keep the registered immutable Store repository ID/name, caller
+  `ostapyrih/Arclet-Store/.github/workflows/publish.yml@refs/heads/main`,
+  protected branch, first dispatch attempt and exact approved review/run.
+- Require `job_workflow_ref` to equal
+  `ostapyrih/Arclet-Store/.github/workflows/publish-archived.yml@<full SHA>`
+  and `job_workflow_sha` to equal that configured immutable commit. Do
+  not accept an alias ref, a direct job, or missing/mismatched job claims in
+  reusable mode. Do not silently also authorize direct mode.
+
+Use a separately reviewed immutable Store commit containing the reusable
+workflow, publisher code and `"catalog_v2": true`. After that commit is
+available on GitHub (it need not be the latest main), render a caller patch
+using `python3 tools/pin_archive_workflow.py <commit> --out /tmp/publish.yml`.
+Review it before replacing the caller and configure Network with the same
+callee SHA. There is deliberately **no active caller or placeholder SHA** in
+the initial change. The tool requires a real local commit with the expected
+files and the explicit v2 opt-in. Repeat this two-commit rollout to upgrade the
+trusted reusable code itself; do not repin on normal registry commits.
+Before enabling, verify the existing release actor can fast-forward its
+review-record commit under the protected branch's rules; do not relax branch
+protection to make this work.
+
+The original GitHub dispatch carries release data; the callee accepts no
+`workflow_call` inputs. It executes only the exact pinned publisher, signer
+tool and action commits. The protected caller checkout supplies two JSON
+registry files only. The existing private Git checkout supplies reviewed
+media only. The job updates the one approved native game using the signed
+catalog baseline, retaining already signed system/driver and unrelated
+packages, without invoking PlatformIO. It uploads only final certified Pages
+output, and the original workflow deploys exactly one successful builder.
+The ordinary build loses archive OIDC permission after activation and keeps
+legacy, listing and icon paths.

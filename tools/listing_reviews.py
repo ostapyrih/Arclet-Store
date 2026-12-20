@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import os
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -9,6 +10,7 @@ import tarfile
 from urllib.parse import urlsplit
 
 import reviewed
+from package_limits import MAX_PAGES_SITE
 
 PUBLIC = "/Arclet-Store/"
 METADATA = {"name", "description", "cover", "icon_base64", "screenshots", "genre", "listing_review_id"}
@@ -144,9 +146,11 @@ def package_integrity(catalog, site):
             if (not re.fullmatch(r"games/[a-zA-Z0-9._-]+\.arc", name)
                     or url.query or url.fragment or not reviewed.HASH.fullmatch(entry["sha512"])):
                 raise ValueError("invalid catalog download path")
-            data = (site / name).read_bytes()
-            digest = hashlib.sha512(data).hexdigest()
-            if len(data) != entry["size"] or digest != entry["sha512"]:
+            with (site / name).open("rb") as data:
+                if os.fstat(data.fileno()).st_size != entry["size"]:
+                    raise ValueError(f"published build hash mismatch: {name}")
+                digest = hashlib.file_digest(data, "sha512").hexdigest()
+            if digest != entry["sha512"]:
                 raise ValueError(f"published build hash mismatch: {name}")
             result[name] = digest
     return result
@@ -160,11 +164,16 @@ def extract_site(archive, site):
     site.mkdir()
     with tarfile.open(archive, "r:*") as tar:
         seen = set()
+        size = 0
         for item in tar.getmembers():
             path = PurePosixPath(item.name)
             if path.is_absolute() or ".." in path.parts or path in seen or not (item.isfile() or item.isdir()):
                 raise ValueError("unexpected entry in deployed Pages artifact")
             seen.add(path)
+            if item.isfile():
+                size += item.size
+                if size > MAX_PAGES_SITE:
+                    raise ValueError("deployed Pages archive exceeds the site budget")
         tar.extractall(site, filter="data")
 
 

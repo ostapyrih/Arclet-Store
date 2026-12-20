@@ -154,12 +154,14 @@ def bounded(value, limit, label):
     return data
 
 
-def documents(catalog, public_base=PUBLIC_BASE):
+def documents(catalog, public_base=PUBLIC_BASE, *, protocol=FORMAT):
+    if protocol not in (1, 2):
+        raise ValueError("unsupported Store catalog protocol")
     date = date_string(catalog.get("date"))
     system, games = normalized_records(catalog, public_base)
-    canonical = wire(dict(format=FORMAT, date=date, system=system, games=games))
+    canonical = wire(dict(format=protocol, date=date, system=system, games=games))
     revision = hashlib.sha256(canonical).hexdigest()
-    header = dict(format=FORMAT, revision=revision)
+    header = dict(format=protocol, revision=revision)
     prefix = f"{revision}/"
     outputs = {}
     chunk, page = [], 1
@@ -177,11 +179,12 @@ def documents(catalog, public_base=PUBLIC_BASE):
     return outputs
 
 
-def write(site, catalog, key, certificate, sign, public_base=PUBLIC_BASE):
-    outputs = documents(catalog, public_base)
+def write(site, catalog, key, certificate, sign, public_base=PUBLIC_BASE, *, protocol=FORMAT):
+    outputs = documents(catalog, public_base, protocol=protocol)
     site = Path(site)
-    with tempfile.TemporaryDirectory(prefix=".v1-stage-", dir=site) as stage:
-        staging = Path(stage, "v1")
+    version = f"v{protocol}"
+    with tempfile.TemporaryDirectory(prefix=f".{version}-stage-", dir=site) as stage:
+        staging = Path(stage, version)
         for path, data in outputs.items():
             dest = staging / path
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -189,7 +192,7 @@ def write(site, catalog, key, certificate, sign, public_base=PUBLIC_BASE):
             dest.with_suffix(".json.sig").write_bytes(certificate + sign(data, key))
         # Listing-only artifacts carry a previous v1 tree. Keep just the new
         # revision; clients fetch the current index before requesting its files.
-        current = site / "v1"
+        current = site / version
         if current.exists():
             shutil.rmtree(current)
         staging.rename(current)
@@ -224,16 +227,18 @@ def read(site, root, verify, public_base=PUBLIC_BASE, *, allow_legacy=False):
     return read_documents(lambda name, limit: read_limited(site / name, limit), root, verify, public_base)
 
 
-def read_documents(fetch, root, verify, public_base=PUBLIC_BASE):
-    """Verify one complete v1 revision, whether read from disk or durable Pages."""
+def read_documents(fetch, root, verify, public_base=PUBLIC_BASE, *, protocol=FORMAT):
+    """Verify one complete revision, whether read from disk or durable Pages."""
+    if protocol not in (1, 2):
+        raise ValueError("unsupported Store catalog protocol")
     actual = {}
 
     def signed(path, limit):
-        data = fetch("v1/" + path, limit)
-        sig = fetch("v1/" + path + ".sig", 200)
+        data = fetch(f"v{protocol}/" + path, limit)
+        sig = fetch(f"v{protocol}/" + path + ".sig", 200)
         listing_reviews.verify_catalog(data, sig, root, verify)
         obj = json.loads(data, object_pairs_hook=unique_key_pairs)
-        if not isinstance(obj, dict) or type(obj.get("format")) is not int or obj["format"] != FORMAT:
+        if not isinstance(obj, dict) or type(obj.get("format")) is not int or obj["format"] != protocol:
             raise ValueError("unexpected catalog document format")
         actual[path] = data
         return obj
@@ -277,6 +282,6 @@ def read_documents(fetch, root, verify, public_base=PUBLIC_BASE):
     # The canonical digest includes every record; matching all emitted bytes
     # additionally checks summary consistency and the exact page partition.
     catalog = dict(format=0, date=date, games=system + games)
-    if documents(catalog, public_base) != actual:
+    if documents(catalog, public_base, protocol=protocol) != actual:
         raise ValueError("catalog revision or summary does not match signed contents")
     return catalog
