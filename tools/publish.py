@@ -10,6 +10,7 @@ catalog.json.sig (Arclet spec 7.1), motd.txt, and a small index page.
   --cert     store.cert: the root's certificate for the store key, name "store"
 """
 import argparse
+from copy import deepcopy
 import datetime
 import html
 import json
@@ -131,6 +132,37 @@ def apply_store_visibility(catalog, unlisted):
     ])
 
 
+def restore_legacy_icons(archive, destination, root, verify, key, certificate, sign,
+                         listings, public_base=catalog_v1.PUBLIC_BASE):
+    """Republish verified Pages with only Store-owned icon defaults added."""
+    if not archive or destination.exists():
+        raise ValueError("icon-only publish requires a Pages archive and fresh output")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".store-icons-", dir=destination.parent) as temp:
+        site = Path(temp) / "site"
+        catalog = published_baseline.restore(archive, site, root, verify, public_base)
+        if any((site / name).exists() for name in ("catalog.json", "catalog.json.sig")):
+            raise ValueError("icon-only publish requires an existing v1-only Pages artifact")
+        visible = {game["id"] for game in catalog["games"] if game.get("kind") in (None, "", "game")}
+        if not legacy_icons.ART.keys() <= visible:
+            raise ValueError("a Store-owned icon target is missing from this Pages revision")
+        original = deepcopy(catalog)
+        packages = listing_reviews.package_integrity(original, site)
+        added = legacy_icons.seed(catalog, listings)
+        expected = deepcopy(original)
+        for row in expected["games"]:
+            if row["id"] in added:
+                row["icon_base64"] = legacy_icons.default_icon(row["id"])
+        if catalog != expected:
+            raise ValueError("icon-only publish changed unrelated catalog metadata")
+        catalog_v1.write(site, catalog, key, certificate, sign, public_base)
+        if (catalog_v1.read(site, root, verify, public_base) != expected
+                or listing_reviews.package_integrity(expected, site) != packages):
+            raise ValueError("new signed Store revision did not preserve the published artifacts")
+        site.rename(destination)
+    return added
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--arclet", required=True)
@@ -142,6 +174,8 @@ def main():
     ap.add_argument("--listing-base", help="tar artifact from the latest successful Pages deploy")
     ap.add_argument("--published-base", help="verified signed Pages tar, for an offline full or catalog-only publish")
     ap.add_argument("--catalog-v1-only", action="store_true", help="carry unchanged signed Pages into a v1-only output")
+
+    ap.add_argument("--restore-legacy-icons", action="store_true", help="restore only Store-owned icons from an unchanged signed Pages archive")
 
     a = ap.parse_args()
     arclet = os.path.abspath(a.arclet)
@@ -170,6 +204,19 @@ def main():
     if replay_revision is not None and (not isinstance(replay_revision, str)
                                         or not re.fullmatch(r"[0-9a-f]{64}", replay_revision)):
         ap.error("catalog_replay_revision must be a signed v1 revision (64 lowercase hexadecimal characters)")
+    if a.restore_legacy_icons:
+        if mode != "v1-only" or dispatch or a.listing_base or replay_revision or a.catalog_v1_only:
+            ap.error("icon-only publish requires v1-only mode and no release dispatch or conversion")
+        if not key or not cert or not a.published_base or a.builds:
+            ap.error("icon-only publish needs --published-base, --key, --cert and no private build checkout")
+        import arcrelease
+        import ed25519
+        root = bytes.fromhex((Path(arclet) / "keys" / "project.pub").read_text().split()[0])
+        entries = listing_reviews.effective_records(listing_reviews.registry_with(listing_registry))
+        added = restore_legacy_icons(a.published_base, Path(out), root, ed25519.verify, key,
+                                     Path(cert).read_bytes(), arcrelease.sign, entries, public_base)
+        print(f"Restored Store-owned icons: {', '.join(sorted(added)) or 'none needed'}")
+        return
     if a.catalog_v1_only or replay_revision:
         if mode != "v1-only" or dispatch or a.listing_base:
             ap.error("catalog-only conversion requires catalog_mode v1-only and no release dispatch")

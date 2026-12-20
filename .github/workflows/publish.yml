@@ -7,6 +7,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      restore_legacy_icons:
+        description: Restore Store default icons without rebuilding or changing listings
+        required: false
+        type: boolean
+        default: false
       release:
         description: Approved release record from Arclet Developer Console
         required: false
@@ -32,7 +37,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Select publishing mode
+        id: mode
+        env:
+          REVIEWED_RELEASE: ${{ inputs.release }}
+          RESTORE_LEGACY_ICONS: ${{ inputs.restore_legacy_icons }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          release = json.loads(os.environ["REVIEWED_RELEASE"] or "{}")
+          icons = os.environ["RESTORE_LEGACY_ICONS"] == "true"
+          if icons and release:
+              raise SystemExit("Icon repair cannot be combined with a Developer Console release.")
+          print("mode=" + ("icons" if icons else "listing" if release.get("kind") == "listing" else "full"))
+          PY
       - name: Developer Console builds
+        if: steps.mode.outputs.mode != 'icons'
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.ARCLET_BUILD_REPO }}
@@ -53,14 +73,8 @@ jobs:
           if test -f toolchain.lock.json || test -f vendor/arclet-toolchain.lock.json; then
             ./arclet bootstrap-toolchain
           fi
-      - name: Select publishing mode
-        id: mode
-        env:
-          REVIEWED_RELEASE: ${{ inputs.release }}
-        run: |
-          python3 -c 'import json, os; release = json.loads(os.environ["REVIEWED_RELEASE"] or "{}"); print("listing=" + ("true" if release.get("kind") == "listing" else "false"))' >> "$GITHUB_OUTPUT"
       - name: Download the last successful Pages build
-        if: steps.mode.outputs.listing == 'true'
+        if: steps.mode.outputs.mode != 'full'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -75,16 +89,16 @@ jobs:
           }
           test -f "$RUNNER_TEMP/previous-pages/artifact.tar"
       - name: Cache PlatformIO
-        if: steps.mode.outputs.listing != 'true'
+        if: steps.mode.outputs.mode == 'full'
         uses: actions/cache@v4
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-arclet-toolchain-v1
       - name: Compilers (the firmware's toolchain)
-        if: steps.mode.outputs.listing != 'true'
+        if: steps.mode.outputs.mode == 'full'
         run: pip install platformio pillow && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
       - name: Image tools for listing-only deployment
-        if: steps.mode.outputs.listing == 'true'
+        if: steps.mode.outputs.mode == 'listing'
         run: pip install pillow
       - name: Store key
         env:
@@ -102,10 +116,13 @@ jobs:
           REVIEWED_RELEASE: ${{ inputs.release }}
         run: |
           args=()
-          if [[ "${{ steps.mode.outputs.listing }}" == true ]]; then
-            args+=(--listing-base "$RUNNER_TEMP/previous-pages/artifact.tar")
-          fi
-          python3 tools/publish.py --arclet ../arclet --out site --builds private-builds --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert" "${args[@]}"
+          case "${{ steps.mode.outputs.mode }}" in
+            icons) args+=(--restore-legacy-icons --published-base "$RUNNER_TEMP/previous-pages/artifact.tar") ;;
+            listing) args+=(--builds private-builds --listing-base "$RUNNER_TEMP/previous-pages/artifact.tar") ;;
+            full) args+=(--builds private-builds) ;;
+            *) exit 1 ;;
+          esac
+          python3 tools/publish.py --arclet ../arclet --out site --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert" "${args[@]}"
       - name: Record approved release
         if: inputs.release
         run: |
