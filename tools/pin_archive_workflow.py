@@ -42,7 +42,7 @@ def supported_pin(revision, repo):
             if not show(file):
                 raise ValueError("the immutable archive publisher is incomplete at that commit")
         writer = show("tools/catalog_v1.py")
-        if '"max_game_package_bytes"' not in writer:
+        if 'SCHEMA = "arclet-store-v1"' not in writer:
             raise ValueError("pin a publisher that emits the canonical v1 index")
     except subprocess.CalledProcessError:
         raise ValueError("the immutable publisher commit or its required files are not available") from None

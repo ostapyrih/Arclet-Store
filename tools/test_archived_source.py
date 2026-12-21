@@ -134,7 +134,8 @@ class ArchiveClient(unittest.TestCase):
                        NETWORK_ORIGIN+"/path", NETWORK_ORIGIN+".invalid", NETWORK_ORIGIN+"@other.test"):
             with self.subTest(origin=origin), self.assertRaisesRegex(SourceError, "origin"):
                 ArchivedSource(self.size, origin)
-        for size in ("104857600", "134217729", "0110000000", "12600e4", " 126000000"):
+        self.assertEqual(ArchivedSource("134217729", NETWORK_ORIGIN).size, 134217729)
+        for size in ("104857600", "4294967296", "0110000000", "12600e4", " 126000000"):
             with self.subTest(size=size), self.assertRaises(SourceError):
                 ArchivedSource(size, NETWORK_ORIGIN)
         for target in ("https://actions.githubusercontent.com.evil.example/token",

@@ -13,7 +13,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from package_limits import GIT_SOURCE_MAX, MAX_GAME_PACKAGE
+from package_limits import GITHUB_BLOB_BYTES, MAX_ARC_BYTES, git_source_limit
+
+GIT_SOURCE_MAX = GITHUB_BLOB_BYTES
 
 
 AUDIENCE = "arclet-store-builds"
@@ -22,7 +24,7 @@ GITHUB_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+actions\.github
 GAME_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,26}")
 SHA512 = re.compile(r"[a-f0-9]{128}")
 JWT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
-BYTE_COUNT = re.compile(r"[1-9][0-9]{0,8}")
+BYTE_COUNT = re.compile(r"[1-9][0-9]{0,9}")
 RETRYABLE = frozenset({409, 429, 502, 503, 504})
 OIDC_ENV = ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 TOKEN_LIMIT = 16 << 10
@@ -43,7 +45,7 @@ def source_bytes(value):
     if not isinstance(value, str) or not BYTE_COUNT.fullmatch(value):
         raise SourceError("invalid archived build byte count")
     result = int(value)
-    if not GIT_SOURCE_MAX < result <= MAX_GAME_PACKAGE:
+    if not git_source_limit(GIT_SOURCE_MAX) < result <= MAX_ARC_BYTES:
         raise SourceError("archived build byte count is outside its allowed range")
     return result
 

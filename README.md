@@ -79,7 +79,7 @@ python3 -m pip install Pillow
 ARCLET_SDK=../Arclet python3 -m unittest discover -s tools -p 'test_listing_reviews.py'
 ```
 
-For the packaged whole-publisher tests, including the 128 MiB filesystem
+For the packaged whole-publisher tests, including the previously over-limit filesystem
 fixture and the reviewed archive job, run:
 
 ```sh
@@ -123,14 +123,14 @@ exact downloaded bytes and certificate before parsing or trusting any URLs.
 
 | Path from the Store root | Shape | Byte limit |
 | --- | --- | ---: |
-| `v1/index.json` | `{format:1,max_game_package_bytes:134217728,revision,date,pages,total}` | 1024 |
+| `v1/index.json` | `{format:1,schema:"arclet-store-v1",revision,date,pages,total}` | 1024 |
 | `v1/<revision>/pages/<page>.json` | `{format:1,revision,page,games:[summary,…]}` | 8192 |
 | `v1/<revision>/games/<id>.json` | `{format:1,revision,game:<full game record>}` | 16384 |
 | `v1/<revision>/system.json` | `{format:1,revision,games:[full system records]}` | 16384 |
 
 Read the index first and only request scoped documents under its 64 lowercase
 hexadecimal SHA-256 revision. The digest covers the sorted-key UTF-8 encoding
-of `{format:1,max_game_package_bytes:134217728,date,system,games}` with the full records and localized text, after
+of `{format:1,schema:"arclet-store-v1",date,system,games}` with the full records and localized text, after
 the Store-root URLs are normalized. The curated public order is retained and
 the system records are sorted by ID. IDs must be unique across both groups.
 Pages are numbered from 1, use up to 8 games per page (possibly fewer to stay
@@ -179,14 +179,20 @@ icon or an explicit removal always wins.
 
 ## Native package limits and archived sources
 
-The final signed package size (including the Store envelope) must be at most
-134,217,728 bytes for an ordinary native game and 15,999,999 bytes for a
-system app or driver. These limits apply to the main package and every
-per-architecture variant. The index's signed `max_game_package_bytes` must
-equal 134217728. Earlier reduced indexes without the field do not match the
-canonical contract.
+There is no Store per-game product quota. Signed package byte counts use the
+current unsigned 32-bit wire size; a device must also support the seek range
+and have enough free storage. System apps and drivers retain the separate
+15,999,999-byte limit. The site has its Pages aggregate provider budget.
+The signed index's schema is the string `arclet-store-v1`; it is not a byte
+limit. Store builders use OpenSSL 3 for standard file-backed Ed25519
+signing, keeping the published certificate/detached signature format unchanged.
 
-Normal reviewed uploads use the existing private build checkout. Approved
+Normal reviewed uploads use the existing private build checkout.
+That Git provider's default per-blob intake is 100 MiB; the Store can lower
+or configure it for the selected provider via `ARCLET_STORE_GIT_BLOB_LIMIT_BYTES`.
+This Store-side ingestion setting does not reconfigure Network upload admission.
+Keep both provider policies aligned before changing it. It is not used to
+filter, list, install or verify already signed catalog artifacts. Approved
 uploads above the Git source limit (100 MiB) use the immutable archive job
 instead. Its exact source byte count travels separately from the immutable
 release record; the Network registers the assigned run and serves only that

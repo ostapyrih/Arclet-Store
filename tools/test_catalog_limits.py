@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 
 import archive_job
 import catalog_v1 as v1
-from package_limits import MAX_GAME_PACKAGE, MAX_SYSTEM_PACKAGE
+from package_limits import MAX_ARC_BYTES, MAX_SYSTEM_PACKAGE
 import legacy_icons
 import listing_reviews
 import publish
@@ -44,17 +44,18 @@ class CanonicalCatalog(unittest.TestCase):
         site = self.root
         catalog = dict(self.catalog, games=self.catalog["games"] + [
             game(4, size=MAX_SYSTEM_PACKAGE),
-            game(5, size=MAX_GAME_PACKAGE),
+            game(5, size=(128 << 20) + 1),
             game(6, downloads={"esp32s3": {"url":"games/game-6-s3.arc",
                   "size":MAX_SYSTEM_PACKAGE+1, "sha512":"c"*128}}),
         ])
         publish.write_catalogs(site, catalog, None, b"", sign, v1.PUBLIC_BASE)
         index = json.loads((site / "v1/index.json").read_bytes())
-        self.assertEqual((index["format"], index["max_game_package_bytes"]), (1, MAX_GAME_PACKAGE))
+        self.assertEqual((index["format"], index["schema"]), (1, "arclet-store-v1"))
+        self.assertNotIn("max_game_package_bytes", index)
         self.assertEqual(set(p.name for p in site.iterdir()), {"v1"})
         data = {row["id"]: row for row in v1.read(site, ROOT, verify)["games"]}
         self.assertEqual(set(data), {f"game-{n}" for n in range(1,7)})
-        self.assertEqual(data["game-5"]["size"], MAX_GAME_PACKAGE)
+        self.assertEqual(data["game-5"]["size"], (128 << 20) + 1)
         self.assertEqual(data["game-6"]["downloads"]["esp32s3"]["size"], MAX_SYSTEM_PACKAGE+1)
 
     def test_icon_maintenance_retains_large_binary(self):
@@ -90,9 +91,9 @@ class CanonicalCatalog(unittest.TestCase):
         self.assertEqual(next(row["size"] for row in modern["games"] if row["id"]=="modern-only"),16_000_000)
 
     def test_real_limits(self):
-        for row in (game(0, size=MAX_GAME_PACKAGE+1),
+        for row in (game(0, size=MAX_ARC_BYTES+1),
                     game(0, downloads={"esp32s3":{"url":"games/game-0-s3.arc",
-                        "size":MAX_GAME_PACKAGE+1,"sha512":"a"*128}}),
+                        "size":MAX_ARC_BYTES+1,"sha512":"a"*128}}),
                     game(0, kind="system", size=MAX_SYSTEM_PACKAGE+1),
                     game(0, kind="driver", driver=DRIVER, size=MAX_SYSTEM_PACKAGE+1),
                     game(0, size=True)):
@@ -110,11 +111,11 @@ class CanonicalCatalog(unittest.TestCase):
         cert.write_bytes(bytes(128))
         record=dict(id=1,game="test-game",sha512=digest,title="Fixture",description="",
                     compatibility=reviewed.checked_body(raw,"test-game")[3])
-        with patch.object(reviewed,"MAX_GAME_PACKAGE",len(raw)):
-            def never_sign(*_):
-                self.fail("over-limit reviewed build reached the signer")
-            with self.assertRaisesRegex(ValueError,"final signed package"):
-                reviewed.materialize(record,private,self.root,None,cert,never_sign)
+        with patch.object(reviewed,"MAX_ARC_BYTES",len(raw)):
+            with patch.object(reviewed, "sign_file") as signer:
+                with self.assertRaisesRegex(ValueError,"final signed package"):
+                    reviewed.materialize(record,private,self.root,None,cert)
+                signer.assert_not_called()
 
     def test_archived_review_rejects_non_streamed_and_under_accounted_native_bytes(self):
         blob = bytearray(arc_fixture(signed=False))
@@ -139,6 +140,25 @@ class CanonicalCatalog(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"above the Git limit"):
                 reviewed.checked_body(blob,"test-game",require_streamed=True)
 
+    def test_git_provider_limit_is_explicit_and_never_applied_to_published_catalog(self):
+        blob = arc_fixture()
+        digest = hashlib.sha512(blob).hexdigest()
+        path = self.root / "builds/test-game" / (digest + ".arc")
+        path.parent.mkdir(parents=True)
+        path.write_bytes(blob)
+        with patch.dict(os.environ, ARCLET_STORE_GIT_BLOB_LIMIT_BYTES=str(len(blob) - 1)):
+            with self.assertRaisesRegex(ValueError, "provider"):
+                with reviewed.package_file(self.root, "test-game", digest):
+                    self.fail("over-provider bytes were mapped")
+            # This signed record already exists; the ingestion policy cannot
+            # hide it or change its size.
+            row = game(1, size=(128 << 20) + 1)
+            v1.write(self.root, dict(self.catalog, games=[row]), None, b"", sign)
+            self.assertEqual(v1.read(self.root, ROOT, verify)["games"][0]["size"], (128 << 20) + 1)
+        with patch.dict(os.environ, ARCLET_STORE_GIT_BLOB_LIMIT_BYTES=str(len(blob))):
+            with reviewed.package_file(self.root, "test-game", digest) as mapped:
+                self.assertEqual(len(mapped), len(blob))
+
     def test_baseline_never_requests_an_alternate_format(self):
         visited = []
         def fetch(path, _limit):
@@ -149,12 +169,12 @@ class CanonicalCatalog(unittest.TestCase):
         self.assertEqual(visited, ["v1/index.json"])
 
 
-@unittest.skipUnless(os.environ.get("ARCLET_STORE_TEST_LARGE") == "1", "opt-in 128 MiB filesystem/signing fixture")
+@unittest.skipUnless(os.environ.get("ARCLET_STORE_TEST_LARGE") == "1", "opt-in file-backed package signing near/above 128 MiB")
 class ExactSizePublish(unittest.TestCase):
-    def test_reviewed_full_cli_signs_at_exact_ceiling(self):
+    def test_reviewed_full_cli_signs_at_size_boundary(self):
         self.publish_fixture(archived=False)
 
-    def test_archived_review_full_cli_uses_oidc_and_signs_at_exact_ceiling(self):
+    def test_archived_review_full_cli_uses_oidc_and_signs_at_size_boundary(self):
         self.publish_fixture(archived=True)
 
     def test_reusable_job_cli_carries_verified_system_driver_and_unrelated_games(self):
@@ -220,7 +240,8 @@ class ExactSizePublish(unittest.TestCase):
             project = "large-fixture"
             base = bytearray(arc_fixture(game=project,min_os=(0,2,8),signed=False))
             _,_,_,_,_,table,_,_=reviewed.HEADER.unpack_from(base)
-            body_end = MAX_GAME_PACKAGE-len(cert)-72
+            signed_size = ((128 << 20) + 4) if archived else (100 << 20)
+            body_end = signed_size-len(cert)-72
             base[table+3] = 3  # actual streamed native resource mode (XIP2)
             data_size = body_end-len(base)
             struct.pack_into("<I",base,table+16,data_size)
@@ -301,7 +322,7 @@ class ExactSizePublish(unittest.TestCase):
                 self.assertEqual(retained["sha512"],original_row["sha512"])
             result=next(row for row in modern["games"] if row["id"]==project)
             self.assertEqual((result["size"],result["build_sha512"],result["review_id"]),
-                             (MAX_GAME_PACKAGE,source_digest,14))
+                             (signed_size,source_digest,14))
             self.assertNotEqual(result["sha512"],source_digest)
             final_path=site/baseline.asset_name(result["url"],v1.PUBLIC_BASE)
             final=final_path.read_bytes()

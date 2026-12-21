@@ -46,7 +46,7 @@ class Reviewed(unittest.TestCase):
             public = {}
             def publish(item):
                 with patch.dict(os.environ,REVIEWED_RELEASE=json.dumps(item)), tempfile.TemporaryDirectory() as work:
-                    records,packages=reviewed.prepare(registry,{}, {},args,Path(work),arcrelease.sign,public)
+                    records,packages=reviewed.prepare(registry,{}, {},args,Path(work),public)
                     if game not in packages:
                         self.assertEqual(records[game], item)
                         return public[game]["sha512"]
@@ -80,7 +80,7 @@ class Reviewed(unittest.TestCase):
             with tempfile.TemporaryDirectory() as work:
                 (folder,package),version = reviewed.materialize(
                     dict(record,assets={}),root,Path(work),signing_key,None,
-                    arcrelease.sign,original=(Path("."),existing))
+                    original=(Path("."),existing))
                 stored=json.loads((folder/"game.json").read_text())
                 self.assertNotIn("cover",stored)
                 self.assertNotIn("icon",stored)

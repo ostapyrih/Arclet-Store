@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from abi_fixture import package as abi_package
 import reviewed
@@ -32,12 +33,12 @@ class Categories(unittest.TestCase):
                     folder.mkdir()
                     snapshot = dict(record, genre=genre) if genre is not None else record
                     original = (root, dict(author="Tester", version="0.9.9", genre="arcade"))
-                    (listing, package), _ = reviewed.materialize(snapshot, private, folder, None, None,
-                                                                 lambda *_: fixture_signature, original=original)
+                    with patch.object(reviewed, "sign_file", return_value=fixture_signature):
+                        (listing, package), _ = reviewed.materialize(snapshot, private, folder, None, None, original=original)
                     self.assertEqual(json.loads((listing / "game.json").read_text())["genre"], genre or "arcade")
                     self.assertEqual(package.read_bytes(), body + fixture_signature)
             with self.assertRaisesRegex(ValueError, "category"):
-                reviewed.materialize(dict(record, genre="unlisted"), private, root, None, None, lambda *_: b"")
+                reviewed.materialize(dict(record, genre="unlisted"), private, root, None, None)
 
     def test_seed_only_unclassified_known_releases(self):
         catalog = {"games": [

@@ -1,16 +1,21 @@
 """Materialize and sign the exact builds approved in the Developer Console."""
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import re
 import struct
+import tempfile
 
 
 import build_compatibility
-from package_limits import GIT_SOURCE_MAX, MAX_GAME_PACKAGE
+from file_signature import sign_file
+from package_limits import GITHUB_BLOB_BYTES, MAX_ARC_BYTES, git_source_limit
+
+GIT_SOURCE_MAX = GITHUB_BLOB_BYTES
 
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,26}")
 HASH = re.compile(r"[a-f0-9]{128}")
@@ -47,7 +52,9 @@ def seed_legacy_genres(catalog):
             game["genre"] = LEGACY_GENRES[game["id"]]
 
 
-def checked_body(blob, game, *, require_streamed=False):
+def checked_layout(blob, game, *, require_streamed=False):
+    if len(blob) < HEADER.size:
+        raise ValueError("truncated package header")
     magic, fmt, header, off, size, table, count, reserved = HEADER.unpack_from(blob)
     end = table + count * SEGMENT.size
     if magic != b"ACL0" or fmt != 1:
@@ -96,7 +103,7 @@ def checked_body(blob, game, *, require_streamed=False):
                 resource_bytes += resources
         else:
             raise ValueError("unknown architecture")
-    if require_streamed and resource_bytes < len(blob) - GIT_SOURCE_MAX:
+    if require_streamed and resource_bytes < len(blob) - git_source_limit(GIT_SOURCE_MAX):
         raise ValueError("archived build bytes above the Git limit must be declared streamed resources")
     sessions = build_compatibility.lists(blob, off, build_compatibility.ONLINE) and bool(reserved)
     if sessions or reserved:
@@ -106,30 +113,51 @@ def checked_body(blob, game, *, require_streamed=False):
     if len(native_abis) != 1:
         raise ValueError("invalid native package ABI")
     end, compatibility = build_compatibility.read(blob, off, end, next(iter(native_abis)))
-    trailer = blob[end:]
+    trailer = blob[end:] if 0 <= len(blob) - end <= 200 else b"invalid"
     if not (
         not trailer and compatibility is None or len(trailer) == 72 and trailer[:4] == b"ARSG"
         or len(trailer) == 200 and trailer[:4] == b"ARCC" and trailer[128:132] == b"ARSG"
     ):
         raise ValueError("invalid package signature envelope")
     author = blob[off + build_compatibility.AUTHOR_AT:off + build_compatibility.AUTHOR_AT + 32].rstrip(b"\0").decode()
-    return blob[:end], (version >> 16, version >> 8 & 255, version & 255), author, compatibility
+    return end, (version >> 16, version >> 8 & 255, version & 255), author, compatibility
 
 
-def package_file(private, game, digest, source_file=None):
+def checked_body(blob, game, *, require_streamed=False):
+    """Fixture/API helper; production publishing uses the offsets without copying bytes."""
+    end, version, author, compatibility = checked_layout(blob, game, require_streamed=require_streamed)
+    return blob[:end], version, author, compatibility
+
+
+@contextmanager
+def package_file(private, game, digest, source_file=None, *, scratch=None):
     if not ID.fullmatch(game) or not HASH.fullmatch(digest):
         raise ValueError("invalid build reference")
     file = source_file if source_file is not None else private / "builds" / game / (digest + ".arc")
-    with file.open("rb") as source:
-        blob = source.read(MAX_GAME_PACKAGE + 1)
-    if len(blob) > MAX_GAME_PACKAGE:
-        raise ValueError(f"{game!r} reviewed source exceeds {MAX_GAME_PACKAGE} bytes")
-    if hashlib.sha512(blob).hexdigest() != digest:
-        raise ValueError("build hash mismatch")
-    return file, blob
+    limit = git_source_limit(GIT_SOURCE_MAX) if source_file is None else MAX_ARC_BYTES
+    with file.open("rb") as source, tempfile.TemporaryFile(dir=scratch) as staged:
+        size = os.fstat(source.fileno()).st_size
+        if not 0 < size <= limit:
+            raise ValueError(f"{game!r} reviewed source exceeds its provider or ARC wire size")
+        # Validate and sign an immutable staging copy, never re-read the
+        # mutable checkout after its approved digest has been checked.
+        checksum = hashlib.sha512()
+        left = size
+        while left:
+            block = source.read(min(left, 256 << 10))
+            if not block:
+                raise ValueError("build hash mismatch")
+            checksum.update(block)
+            staged.write(block)
+            left -= len(block)
+        if source.read(1) or checksum.hexdigest() != digest:
+            raise ValueError("build hash mismatch")
+        staged.flush()
+        with mmap.mmap(staged.fileno(), 0, access=mmap.ACCESS_READ) as blob:
+            yield blob
 
 
-def materialize(record, private, work, key, cert, sign, original=None, published=None, *, source_file=None):
+def materialize(record, private, work, key, cert, original=None, published=None, *, source_file=None):
     game, digest = record["game"], record["sha512"]
     if not ID.fullmatch(game) or not HASH.fullmatch(digest) or type(record["id"]) is not int or record["id"] < 1:
         raise ValueError("invalid release request")
@@ -140,12 +168,21 @@ def materialize(record, private, work, key, cert, sign, original=None, published
     if len(title_en.encode()) > 96 or len(description_en.encode()) > 4000:
         raise ValueError("invalid reviewed translations")
     genre = review_genre(record)
-    _, blob = package_file(private, game, digest, source_file)
-    body, version, author, compatibility = checked_body(blob, game, require_streamed=source_file is not None)
-    build_compatibility.require_review_match(record.get("compatibility"), compatibility)
-    meta = {"id": game, "name": {"en": title_en or record["title"], "uk": record["title"] or title_en}}
     folder = work / game
-    folder.mkdir()
+    package = folder / (game + ".arc")
+    certificate = Path(cert).read_bytes() if cert else b""
+    with package_file(private, game, digest, source_file, scratch=work) as blob:
+        end, version, author, compatibility = checked_layout(blob, game, require_streamed=source_file is not None)
+        build_compatibility.require_review_match(record.get("compatibility"), compatibility)
+        if end + len(certificate) + 72 > MAX_ARC_BYTES:
+            raise ValueError(f"{game!r} final signed package exceeds ARC wire size")
+        flags = HEADER.unpack_from(blob)[-1]
+        folder.mkdir()
+        with memoryview(blob) as data, package.open("wb") as target:
+            for start in range(0, end, 256 << 10):
+                target.write(data[start : min(start + (256 << 10), end)])
+            target.write(certificate)
+    meta = {"id": game, "name": {"en": title_en or record["title"], "uk": record["title"] or title_en}}
     if original:
         _, existing = original
         if existing.get("kind", "game") != "game" or author != existing.get("author", ""):
@@ -191,22 +228,15 @@ def materialize(record, private, work, key, cert, sign, original=None, published
             meta["cover"] = filename
         elif slot == "icon":
             meta["icon"] = filename
-    flags = HEADER.unpack_from(body)[-1]
     meta.pop("sessions", None)
     if flags:
         meta.pop("world", None)
         meta["sessions"] = dict(max_players=flags >> 8 & 255, player_create=bool(flags & 1),
                                 relay=bool(flags & 2), wasm=bool(flags & 4))
-    certificate = Path(cert).read_bytes() if cert else b""
-    if len(body) + len(certificate) + 72 > MAX_GAME_PACKAGE:
-        raise ValueError(f"{game!r} final signed package exceeds {MAX_GAME_PACKAGE} bytes")
-    body += certificate
-    signature = sign(body, key)
+    signature = sign_file(package, key)
     if len(signature) != 72:
         raise ValueError("invalid Store signature length")
-    package = folder / (game + ".arc")
-    with package.open("wb") as target:
-        target.write(body)
+    with package.open("ab") as target:
         target.write(signature)
     (folder / "game.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     return (folder, package), version
@@ -229,7 +259,7 @@ def matches_public_review(record, row):
             and record.get("compatibility") == row.get("compatibility"))
 
 
-def prepare(registry, source, published, args, work, sign, frozen=None, *, archived_source=None):
+def prepare(registry, source, published, args, work, frozen=None, *, archived_source=None):
     entries = json.loads(registry.read_text()) if registry.exists() else {}
     current = json.loads(os.environ.get("REVIEWED_RELEASE") or "null")
     frozen = frozen or {}
@@ -256,7 +286,7 @@ def prepare(registry, source, published, args, work, sign, frozen=None, *, archi
         prepared = archived_source.stage(record, work) if archived_source else nullcontext()
         with prepared as source_file:
             output[game], version = materialize(
-                record, Path(args.builds), work, args.key, args.cert, sign,
+                record, Path(args.builds), work, args.key, args.cert,
                 source.get(game), frozen.get(game), source_file=source_file)
         if game in frozen and version <= tuple(map(int, frozen[game]["version"].split("."))):
             raise ValueError("release must increase the Store version")

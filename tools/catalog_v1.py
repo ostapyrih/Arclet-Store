@@ -13,10 +13,11 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import listing_reviews
 import reviewed
-from package_limits import MAX_GAME_PACKAGE, MAX_SYSTEM_PACKAGE, MAX_PAGES_SITE
+from package_limits import MAX_ARC_BYTES, MAX_SYSTEM_PACKAGE, MAX_PAGES_SITE
 
 PUBLIC_BASE = "https://ostapyrih.github.io/Arclet-Store/"
 FORMAT = 1
+SCHEMA = "arclet-store-v1"
 PAGE_GAMES = 8
 PAGE_BYTES = 8192
 DETAIL_BYTES = SYSTEM_BYTES = 16384
@@ -110,7 +111,7 @@ def normalized_records(catalog, public_base):
             if not isinstance(game["screenshots"], list) or len(game["screenshots"]) > 6:
                 raise ValueError("invalid catalog screenshots")
             game["screenshots"] = [absolute_url(v, public_base) for v in game["screenshots"]]
-        limit = MAX_SYSTEM_PACKAGE if game.get("kind") in ("system", "driver") else MAX_GAME_PACKAGE
+        limit = MAX_SYSTEM_PACKAGE if game.get("kind") in ("system", "driver") else MAX_ARC_BYTES
         for package in packages(game):
             if package["size"] > limit:
                 raise ValueError(f"{gid!r} final signed package exceeds {limit} bytes")
@@ -183,7 +184,7 @@ def bounded(value, limit, label):
 def documents(catalog, public_base=PUBLIC_BASE):
     date = date_string(catalog.get("date"))
     system, games = normalized_records(catalog, public_base)
-    canonical = wire(dict(format=FORMAT, max_game_package_bytes=MAX_GAME_PACKAGE, date=date, system=system, games=games))
+    canonical = wire(dict(format=FORMAT, schema=SCHEMA, date=date, system=system, games=games))
     revision = hashlib.sha256(canonical).hexdigest()
     header = dict(format=FORMAT, revision=revision)
     prefix = f"{revision}/"
@@ -199,7 +200,7 @@ def documents(catalog, public_base=PUBLIC_BASE):
     if chunk:
         outputs[f"{prefix}pages/{page}.json"] = bounded(dict(header, page=page, games=chunk), PAGE_BYTES, "page")
     outputs[f"{prefix}system.json"] = bounded(dict(header, games=system), SYSTEM_BYTES, "system catalog")
-    outputs["index.json"] = bounded(dict(header, max_game_package_bytes=MAX_GAME_PACKAGE, date=date, pages=page if chunk else 0, total=len(games)), INDEX_BYTES, "index")
+    outputs["index.json"] = bounded(dict(header, schema=SCHEMA, date=date, pages=page if chunk else 0, total=len(games)), INDEX_BYTES, "index")
     return outputs
 
 
@@ -259,7 +260,7 @@ def read_documents(fetch, root, verify, public_base=PUBLIC_BASE):
         return obj
 
     index = signed("index.json", INDEX_BYTES)
-    if type(index.get("max_game_package_bytes")) is not int or index["max_game_package_bytes"] != MAX_GAME_PACKAGE:
+    if index.get("schema") != SCHEMA:
         raise ValueError("unsupported Store v1 catalog schema")
     rev, pages, total = index.get("revision"), index.get("pages"), index.get("total")
     if (not isinstance(rev, str) or not REVISION.fullmatch(rev) or

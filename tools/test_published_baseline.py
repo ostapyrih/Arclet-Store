@@ -45,13 +45,13 @@ class PublishedBaseline(unittest.TestCase):
             # not a read path that accepts arbitrary old SDK input.
             with patch.dict(os.environ, REVIEWED_RELEASE=""), patch("reviewed.materialize") as materialize:
                 entries, packages = reviewed.prepare(
-                    registry, {}, {}, args, out, sign, {"game-1":cat["games"][0]})
+                    registry, {}, {}, args, out, {"game-1":cat["games"][0]})
             materialize.assert_not_called()
             self.assertEqual(entries, {"game-1":record})
             self.assertEqual(packages, {})
             with patch.dict(os.environ, REVIEWED_RELEASE=""):
                 with self.assertRaisesRegex(ValueError, "missing from signed Pages"):
-                    reviewed.prepare(registry, {}, {}, args, out, sign, {})
+                    reviewed.prepare(registry, {}, {}, args, out, {})
             self.assertEqual({str(p.relative_to(out)):p.read_bytes() for p in out.rglob("*") if p.is_file()},files)
             self.assertEqual(v1.read(out, ROOT, verify), cat)
 
@@ -69,7 +69,7 @@ class PublishedBaseline(unittest.TestCase):
             saved.write_bytes(bytes_)
             with patch.dict(os.environ,REVIEWED_RELEASE=json.dumps(record)):
                 with self.assertRaisesRegex(ValueError,"require Arclet SDK 0.2.0"):
-                    reviewed.prepare(registry,{}, {},args,site,sign,{row["id"]:public["games"][0]})
+                    reviewed.prepare(registry,{}, {},args,site,{row["id"]:public["games"][0]})
             self.assertFalse(registry.exists())
 
     def test_listing_only_keeps_frozen_signed_artifact(self):

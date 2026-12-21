@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from abi_fixture import package
 import reviewed
@@ -28,9 +29,10 @@ class StoreBuildCompatibility(unittest.TestCase):
             path.write_bytes(blob)
 
             def sign(body, _key):
-                self.assertEqual(body, frozen_body)
+                self.assertEqual(body.read_bytes(), frozen_body)
                 return b"ARSG" + b"S" * 68
-            (folder, signed), _ = reviewed.materialize(record, root, root, None, None, sign)
+            with patch.object(reviewed, "sign_file", sign):
+                (folder, signed), _ = reviewed.materialize(record, root, root, None, None)
             self.assertEqual(json.loads((folder / "game.json").read_text())["min_system"], "0.2.1")
             self.assertEqual(reviewed.checked_body(signed.read_bytes(), "test-game")[3], facts)
             game = {"min_system": "0.2.1"}
@@ -40,10 +42,10 @@ class StoreBuildCompatibility(unittest.TestCase):
                 reviewed.annotate_catalog_game({"min_system": "0.0.0"}, record)
             with self.assertRaisesRegex(ValueError, "does not match the reviewed package"):
                 reviewed.materialize(dict(record, compatibility=dict(facts, min_system="0.2.9")),
-                                     root, root, None, None, sign)
+                                     root, root, None, None)
             path.write_bytes(blob[:-1])
             with self.assertRaisesRegex(ValueError, "build hash mismatch"):
-                reviewed.materialize(record, root, root, None, None, sign)
+                reviewed.materialize(record, root, root, None, None)
 
     def test_permissions_in_bit_order(self):
         facts = reviewed.checked_body(package(permissions=7), "test-game")[3]

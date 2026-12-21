@@ -54,13 +54,18 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           repository: ostapyrih/Arclet
-          ref: 3798af103c244b7028211f26188b7715b382ef3d
+          ref: 61e75719e1d6ab25d201e2dbfdbdc6aa9b92107f
           sparse-checkout: |
             /os/tools/
             /keys/project.pub
+            /toolchain.lock.json
           sparse-checkout-cone-mode: false
           path: arclet-tools
           persist-credentials: false
+      - name: Prepare the locked publishing tools without exposing a workload token
+        run: |
+          env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            python3 -B arclet-tools/os/tools/pinned_tools.py --bootstrap
       - name: Load reviewed media, never build executable code from the private checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -80,6 +85,7 @@ jobs:
             -r "$RUNNER_TEMP/archive-requirements"
       - name: Fetch and sign the approved game; preserve signed existing packages
         env:
+          ARCLET_STORE_GIT_BLOB_LIMIT_BYTES: ${{ vars.ARCLET_STORE_GIT_BLOB_LIMIT_BYTES }}
           STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
           STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
         run: |

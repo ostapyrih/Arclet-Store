@@ -115,7 +115,8 @@ class PagedCatalog(unittest.TestCase):
         v1.write(self.site, self.catalog, None, b"", sign)
         index = self.site / "v1/index.json"
         old = json.loads(index.read_bytes())
-        del old["max_game_package_bytes"]
+        del old["schema"]
+        old["max_game_package_bytes"] = 134217728
         obsolete = v1.wire(old)
         index.write_bytes(obsolete)
         index.with_suffix(".json.sig").write_bytes(sign(obsolete, None))

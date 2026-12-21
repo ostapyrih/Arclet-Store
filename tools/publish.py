@@ -293,7 +293,7 @@ def main():
             reviewed_ids = set(json.loads(registry.read_text())) if registry.exists() else set()
             frozen = {gid: row for gid, row in frozen.items() if gid in reviewed_ids or gid in published}
         try:
-            entries, packages = reviewed.prepare(registry, sources, published, a, work, arcrelease.sign, frozen,
+            entries, packages = reviewed.prepare(registry, sources, published, a, work, frozen,
                                                  archived_source=archived_source)
         except SourceError as exc:
             ap.error(str(exc))

@@ -124,6 +124,7 @@ jobs:
           printf '%s' "$STORE_CERT" | base64 -d > "$RUNNER_TEMP/store.cert"
       - name: Build and sign
         env:
+          ARCLET_STORE_GIT_BLOB_LIMIT_BYTES: ${{ vars.ARCLET_STORE_GIT_BLOB_LIMIT_BYTES }}
           REVIEWED_RELEASE: ${{ inputs.release }}
         run: |
           args=()
