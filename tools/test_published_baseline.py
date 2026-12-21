@@ -68,7 +68,7 @@ class PublishedBaseline(unittest.TestCase):
             saved.parent.mkdir(parents=True)
             saved.write_bytes(bytes_)
             with patch.dict(os.environ,REVIEWED_RELEASE=json.dumps(record)):
-                with self.assertRaisesRegex(ValueError,"require Arclet SDK 0.2.0"):
+                with self.assertRaisesRegex(ValueError,"require game SDK 0.2.0"):
                     reviewed.prepare(registry,{}, {},args,site,{row["id"]:public["games"][0]})
             self.assertFalse(registry.exists())
 

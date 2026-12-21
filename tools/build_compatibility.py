@@ -2,11 +2,13 @@
 
 The console admits a catalog entry by the package's own manifest bytes (Arclet
 os/kernel/loader/fit.h), so the catalog carries them as hex; nothing here is guessed
-from game.json. Keep SUPPORTED_SDKS in lockstep with Network's developer_compatibility.go.
+from game.json. Admission policy comes from the SDK's generated contract.
 """
 
 import json
 import struct
+
+import game_admission
 
 MANIFEST_SIZE = 356
 HEAD = struct.Struct("<IHHII3H3B3B")  # magic .. os_floor
@@ -14,10 +16,7 @@ ID_AT, AUTHOR_AT = 152, 260
 INTERFACES_AT, MAX_INTERFACES, REQUIRED = 72, 20, 0x8000
 ONLINE = 12
 PERMISSIONS = ("net", "cloud-database", "cloud-files")  # ArcManifest.permissions bits
-ABI = (1, 0)
-OS_FLOOR = (0, 2, 0)
-SUPPORTED_SDKS = ((0, 2, 0),)
-CURRENT_SDK_TEXT = ".".join(map(str, SUPPORTED_SDKS[-1]))
+CURRENT_SDK_TEXT = game_admission.CURRENT_SDK
 
 
 def version(parts):
@@ -43,13 +42,8 @@ def read(blob, manifest, end, abi):
     sdk, minimum, floor = tuple(rest[0:3]), tuple(rest[3:6]), tuple(rest[6:9])
     if magic != 0x4D435241 or fmt != 1 or size != MANIFEST_SIZE:
         raise ValueError(f"not an ABI 1.0 package: rebuild with Arclet SDK {CURRENT_SDK_TEXT}")
-    if abi != ABI:
-        raise ValueError(f"package ABI {version(abi)} is not {version(ABI)}: rebuild with Arclet SDK {CURRENT_SDK_TEXT}")
-    if sdk not in SUPPORTED_SDKS:
-        raise ValueError(f"new releases require Arclet SDK {', '.join(map(version, SUPPORTED_SDKS))}")
-    if floor < OS_FLOOR or minimum < floor:
-        raise ValueError("invalid minimum Arclet OS version or compatibility floor")
-    interfaces(blob, manifest)
+    required = [(ident & ~REQUIRED, v) for ident, v in interfaces(blob, manifest) if ident & REQUIRED]
+    game_admission.check(version(sdk), abi, minimum, floor, required)
     return end, {
         "sdk_version": version(sdk), "min_system": version(minimum), "min_system_floor": version(floor),
         "permissions": [name for bit, name in enumerate(PERMISSIONS)

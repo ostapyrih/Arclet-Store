@@ -47,6 +47,16 @@ class StoreBuildCompatibility(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "build hash mismatch"):
                 reviewed.materialize(record, root, root, None, None)
 
+    def test_admits_both_sdk_pins(self):
+        for sdk in [(0, 2, 0), (0, 2, 1)]:
+            with self.subTest(sdk=sdk):
+                facts = reviewed.checked_body(package(sdk=sdk), "test-game")[3]
+                self.assertEqual(facts["sdk_version"], ".".join(map(str, sdk)))
+
+    def test_unknown_required_interface_is_not_bypassed(self):
+        with self.assertRaisesRegex(ValueError, "unsupported required Arclet interface"):
+            reviewed.checked_body(package(interfaces=((17, True),)), "test-game")
+
     def test_permissions_in_bit_order(self):
         facts = reviewed.checked_body(package(permissions=7), "test-game")[3]
         self.assertEqual(facts["permissions"], ["net", "cloud-database", "cloud-files"])
@@ -55,7 +65,7 @@ class StoreBuildCompatibility(unittest.TestCase):
         for changes, error in [
             (dict(fmt=0), "not an ABI 1.0 package"),
             (dict(abi=(0, 3)), "is not 1.0"),
-            (dict(sdk=(0, 1, 12)), "require Arclet SDK 0.2.0"),
+            (dict(sdk=(0, 1, 12)), "require game SDK 0.2.0"),
             (dict(floor=(0, 1, 54)), "floor"),
             (dict(min_os=(0, 2, 0), floor=(0, 2, 1)), "floor"),
             (dict(game="other-game"), "reviewed Game ID"),
