@@ -1,121 +1,173 @@
-# ONE-TIME activation template. Temporarily replace .github/workflows/publish.yml
-# and add seed-canonical-v1-once.py at that commit's repository root. No push trigger.
-name: Stage canonical Store v1 seed
+# Packages system apps and Developer Console builds, signs the catalog, and
+# publishes the site to GitHub Pages, where consoles read it (Arclet spec 7.1).
+name: Publish
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
-      source_run_id:
-        description: Exact prior successful Arclet-Store Pages publish run
-        required: true
+      restore_legacy_icons:
+        description: Restore Store default icons without rebuilding or changing listings
+        required: false
+        type: boolean
+        default: false
+      release:
+        description: Approved release record from Arclet Developer Console
+        required: false
         type: string
-      source_revision:
-        description: Exact verified format-2 revision from that run
-        required: true
+      archived_source_bytes:
+        description: Approved large build byte count from Arclet Network (normally empty)
+        required: false
         type: string
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  seed:
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+  build:
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.archived_source_bytes == '')
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
-      - name: Checkout the protected activation commit containing the reviewed staging script
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Checkout the exact pre-cutover catalog verifier
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - name: Select publishing mode
+        id: mode
+        env:
+          REVIEWED_RELEASE: ${{ inputs.release }}
+          RESTORE_LEGACY_ICONS: ${{ inputs.restore_legacy_icons }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          release = json.loads(os.environ["REVIEWED_RELEASE"] or "{}")
+          icons = os.environ["RESTORE_LEGACY_ICONS"] == "true"
+          if icons and release:
+              raise SystemExit("Icon repair cannot be combined with a Developer Console release.")
+          print("mode=" + ("icons" if icons else "listing" if release.get("kind") == "listing" else "full"))
+          PY
+      - name: Developer Console builds
+        if: steps.mode.outputs.mode != 'icons'
+        uses: actions/checkout@v4
         with:
-          ref: e3a67e8873dec902906fe65f0794bf111f489e07
-          path: old-store
+          repository: ${{ vars.ARCLET_BUILD_REPO }}
+          ssh-key: ${{ secrets.ARCLET_BUILD_READ_KEY }}
+          path: private-builds
           persist-credentials: false
-      - name: Checkout the exact canonical publisher
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          ref: 36bd80f826fcc02887dc642dca52ddce2e45f3a6
-          path: canonical-store
-          persist-credentials: false
-      - name: Checkout the Arclet trust anchor and signing tools
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          repository: ostapyrih/Arclet
-          ref: 3798af103c244b7028211f26188b7715b382ef3d
-          path: arclet
-          sparse-checkout: |
-            /keys/project.pub
-            /os/tools/
-            /toolchain.lock.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - name: Arclet OS
+        run: |
+          repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
+          ref=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["ref"])')
+          if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            git init --quiet ../arclet
+            git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$repo" "$ref"
+            git -C ../arclet checkout --detach FETCH_HEAD
+            test "$(git -C ../arclet rev-parse HEAD)" = "$ref"
+          else
+            git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
+          fi
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Bootstrap exact pinned signer dependencies before reading any signing keys
-        run: python3 -B arclet/os/tools/pinned_tools.py --bootstrap
-      - name: Validate the source run and fetch its Pages artifact
+      - name: Prepare pinned Arclet toolchain
+        run: |
+          cd ../arclet
+          if test -f toolchain.lock.json || test -f vendor/arclet-toolchain.lock.json; then
+            ./arclet bootstrap-toolchain
+          fi
+      - name: Download the last successful Pages build
+        if: steps.mode.outputs.mode != 'full'
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
-          SOURCE_REVISION: ${{ inputs.source_revision }}
         run: |
-          set -euo pipefail
-          test "$GITHUB_REPOSITORY" = ostapyrih/Arclet-Store
-          test "$GITHUB_WORKFLOW_REF" = ostapyrih/Arclet-Store/.github/workflows/publish.yml@refs/heads/main
-          test "$GITHUB_REF" = refs/heads/main
-          test "$GITHUB_RUN_ATTEMPT" = 1
-          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
-          [[ "$SOURCE_REVISION" =~ ^[0-9a-f]{64}$ ]]
-          latest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
-          test "$SOURCE_RUN_ID" = "$latest"
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100" --jq             '.jobs[] | select(.name == "deploy" and .conclusion == "success") | .id' | grep -Eq '^[1-9][0-9]*$'
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" | jq -e \
-            '.conclusion == "success" and .head_branch == "main" and .path == ".github/workflows/publish.yml"
-             and .head_repository.full_name == "ostapyrih/Arclet-Store"
-             and (.event == "push" or .event == "workflow_dispatch")' >/dev/null
-          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name github-pages --dir "$RUNNER_TEMP/previous-pages"
+          run=$(gh run list --workflow publish.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if ! [[ "$run" =~ ^[0-9]+$ ]]; then
+            echo "::error::No successful Store Pages deployment is available as a base."
+            exit 1
+          fi
+          gh run download "$run" --name github-pages --dir "$RUNNER_TEMP/previous-pages" || {
+            echo "::error::The last deployed artifact is unavailable. Restore the Store baseline before retrying."
+            exit 1
+          }
           test -f "$RUNNER_TEMP/previous-pages/artifact.tar"
-      - name: Prepare and verify the single signed v1 baseline
+      - name: Cache PlatformIO
+        if: steps.mode.outputs.mode == 'full'
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-arclet-toolchain-v1
+      - name: Compilers (the firmware's toolchain)
+        if: steps.mode.outputs.mode == 'full'
+        run: pip install platformio pillow && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
+      - name: Image tools for listing-only deployment
+        if: steps.mode.outputs.mode == 'listing'
+        run: pip install pillow
+      - name: Store key
         env:
           STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
           STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
-          SOURCE_REVISION: ${{ inputs.source_revision }}
         run: |
-          set -euo pipefail
-          test -n "$STORE_KEY"
-          test -n "$STORE_CERT"
+          if [ -z "$STORE_KEY" ] || [ -z "$STORE_CERT" ]; then
+            echo "::error::Set the ARCLET_STORE_KEY and ARCLET_STORE_CERT secrets (see README)"; exit 1
+          fi
           umask 077
           printf '%s\n' "$STORE_KEY" > "$RUNNER_TEMP/store.key"
           printf '%s' "$STORE_CERT" | base64 -d > "$RUNNER_TEMP/store.cert"
-          python3 -B seed-canonical-v1-once.py \
-            --old-store old-store --new-store canonical-store --arclet arclet \
-            --source "$RUNNER_TEMP/previous-pages/artifact.tar" --revision "$SOURCE_REVISION" \
-            --out site --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
-          test ! -e site/v2 && test ! -e site/catalog.json && test ! -e site/catalog.json.sig
-          jq -e '.format == 1 and .max_game_package_bytes == 134217728' site/v1/index.json
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+      - name: Build and sign
+        env:
+          REVIEWED_RELEASE: ${{ inputs.release }}
+        run: |
+          args=()
+          case "${{ steps.mode.outputs.mode }}" in
+            icons) args+=(--restore-legacy-icons --published-base "$RUNNER_TEMP/previous-pages/artifact.tar") ;;
+            listing) args+=(--builds private-builds --listing-base "$RUNNER_TEMP/previous-pages/artifact.tar") ;;
+            full) args+=(--builds private-builds) ;;
+            *) exit 1 ;;
+          esac
+          python3 tools/publish.py --arclet ../arclet --out site --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert" "${args[@]}"
+      - name: Record approved release
+        if: inputs.release
+        run: |
+          git add reviewed-releases.json reviewed-listings.json
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record reviewed game release"
+            git push origin HEAD:main
+          fi
+      - uses: actions/upload-pages-artifact@v3
         with:
           path: site
           retention-days: 90
-  deploy:
-    needs: seed
-    runs-on: ubuntu-latest
+
+  archive:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.archived_source_bytes != ''
+    uses: ostapyrih/Arclet-Store/.github/workflows/publish-archived.yml@36bd80f826fcc02887dc642dca52ddce2e45f3a6
     permissions:
-      pages: write
+      contents: write
       id-token: write
+    secrets:
+      ARCLET_BUILD_READ_KEY: ${{ secrets.ARCLET_BUILD_READ_KEY }}
+      ARCLET_STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
+      ARCLET_STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
+
+  deploy:
+    needs: [build, archive]
+    if: >-
+      always() &&
+      ((needs.build.result == 'success' && needs.archive.result == 'skipped') ||
+       (needs.build.result == 'skipped' && needs.archive.result == 'success'))
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+        uses: actions/deploy-pages@v4
