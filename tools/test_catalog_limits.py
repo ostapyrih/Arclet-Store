@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 
 import archive_job
 import catalog_v1 as v1
-from package_limits import MAX_ARC_BYTES, MAX_SYSTEM_PACKAGE
+from package_limits import MAX_ARC_BYTES
 import legacy_icons
 import listing_reviews
 import publish
@@ -43,10 +43,10 @@ class CanonicalCatalog(unittest.TestCase):
     def test_only_canonical_v1_keeps_large_games_and_variants(self):
         site = self.root
         catalog = dict(self.catalog, games=self.catalog["games"] + [
-            game(4, size=MAX_SYSTEM_PACKAGE),
+            game(4, size=15_999_999),
             game(5, size=(128 << 20) + 1),
             game(6, downloads={"esp32s3": {"url":"games/game-6-s3.arc",
-                  "size":MAX_SYSTEM_PACKAGE+1, "sha512":"c"*128}}),
+                  "size":16_000_000, "sha512":"c"*128}}),
         ])
         publish.write_catalogs(site, catalog, None, b"", sign, v1.PUBLIC_BASE)
         index = json.loads((site / "v1/index.json").read_bytes())
@@ -56,7 +56,18 @@ class CanonicalCatalog(unittest.TestCase):
         data = {row["id"]: row for row in v1.read(site, ROOT, verify)["games"]}
         self.assertEqual(set(data), {f"game-{n}" for n in range(1,7)})
         self.assertEqual(data["game-5"]["size"], (128 << 20) + 1)
-        self.assertEqual(data["game-6"]["downloads"]["esp32s3"]["size"], MAX_SYSTEM_PACKAGE+1)
+        self.assertEqual(data["game-6"]["downloads"]["esp32s3"]["size"], 16_000_000)
+
+    def test_system_and_driver_sizes_are_not_game_policy(self):
+        for kind in ("system", "driver"):
+            row = game(5, kind=kind, size=16_000_000,
+                       **({"driver": DRIVER} if kind == "driver" else {}))
+            row["downloads"] = {"esp32s3": {"url":"games/game-5-s3.arc",
+                                "size":16_000_001, "sha512":"c"*128}}
+            publish.write_catalogs(self.root, dict(self.catalog, games=[row]), None, b"", sign, v1.PUBLIC_BASE)
+            result = v1.read(self.root, ROOT, verify)["games"][0]
+            self.assertEqual((result["kind"], result["size"], result["downloads"]["esp32s3"]["size"]),
+                             (kind, 16_000_000, 16_000_001))
 
     def test_icon_maintenance_retains_large_binary(self):
         old = self.root / "source"
@@ -94,8 +105,8 @@ class CanonicalCatalog(unittest.TestCase):
         for row in (game(0, size=MAX_ARC_BYTES+1),
                     game(0, downloads={"esp32s3":{"url":"games/game-0-s3.arc",
                         "size":MAX_ARC_BYTES+1,"sha512":"a"*128}}),
-                    game(0, kind="system", size=MAX_SYSTEM_PACKAGE+1),
-                    game(0, kind="driver", driver=DRIVER, size=MAX_SYSTEM_PACKAGE+1),
+                    game(0, kind="system", size=MAX_ARC_BYTES+1),
+                    game(0, kind="driver", driver=DRIVER, size=MAX_ARC_BYTES+1),
                     game(0, size=True)):
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, "signed package"):
                 v1.documents(dict(self.catalog, games=[row]))

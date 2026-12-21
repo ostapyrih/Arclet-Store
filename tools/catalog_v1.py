@@ -13,7 +13,7 @@ from urllib.parse import unquote, urljoin, urlsplit
 
 import listing_reviews
 import reviewed
-from package_limits import MAX_ARC_BYTES, MAX_SYSTEM_PACKAGE, MAX_PAGES_SITE
+from package_limits import MAX_ARC_BYTES, MAX_PAGES_SITE
 
 PUBLIC_BASE = "https://ostapyrih.github.io/Arclet-Store/"
 FORMAT = 1
@@ -111,10 +111,9 @@ def normalized_records(catalog, public_base):
             if not isinstance(game["screenshots"], list) or len(game["screenshots"]) > 6:
                 raise ValueError("invalid catalog screenshots")
             game["screenshots"] = [absolute_url(v, public_base) for v in game["screenshots"]]
-        limit = MAX_SYSTEM_PACKAGE if game.get("kind") in ("system", "driver") else MAX_ARC_BYTES
         for package in packages(game):
-            if package["size"] > limit:
-                raise ValueError(f"{gid!r} final signed package exceeds {limit} bytes")
+            if package["size"] > MAX_ARC_BYTES:
+                raise ValueError(f"{gid!r} final signed package exceeds {MAX_ARC_BYTES} bytes")
             if not isinstance(package.get("sha512"), str) or not re.fullmatch(r"[a-f0-9]{128}", package["sha512"]):
                 raise ValueError("invalid catalog package digest")
         if "downloads" in game:

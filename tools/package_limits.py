@@ -4,7 +4,6 @@ import re
 
 GITHUB_BLOB_BYTES = 100 << 20   # provider's raw Git blob upload limit
 MAX_ARC_BYTES = (1 << 32) - 1 # wire size; mobile readers may seek less
-MAX_SYSTEM_PACKAGE = 15_999_999
 # Leave headroom below this deployment provider's aggregate site limit.
 MAX_PAGES_SITE = 950_000_000
 
