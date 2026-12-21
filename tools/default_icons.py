@@ -1,13 +1,11 @@
-"""Small original RGB332 icons for the four published games with no icon.
+"""Small original RGB332 icons for Store-owned games published without one.
 
-These are new drawings, not extractions from game assets. A publisher-owned
-icon or an explicit removal always wins. New build reviews own their own icon.
+These are new drawings, not extractions from game assets. A reviewed icon or an
+explicit removal always wins.
 """
 
 import base64
 
-# These are Store-owned defaults, not build-review media. An SDK/ABI rebuild
-# may change the review ID without changing the owner of the artwork.
 ART = {
     # Bright bricks, a bounce and a paddle.
     "ardubreakout": ({"B": 0x05, "R": 0xE5, "O": 0xF0, "G": 0x7C, "W": 0xFF, "T": 0x1F}, (
@@ -93,18 +91,3 @@ def default_icon(game_id):
     if len(rows) != 16 or any(len(row) != 16 for row in rows):
         raise ValueError(f"{game_id}: fallback icon must be exactly 16×16")
     return base64.b64encode(bytes(palette[pixel] for row in rows for pixel in row)).decode("ascii")
-
-
-def seed(catalog, listing_records):
-    added = set()
-    for game in catalog["games"]:
-        game_id = game["id"]
-        if (game.get("kind") not in (None, "", "game") or game_id not in ART
-                or game.get("icon_base64")):
-            continue
-        listing = listing_records.get(game_id, {})
-        if "icon" in listing.get("assets", {}) or "icon" in listing.get("removed_assets", []):
-            continue
-        game["icon_base64"] = default_icon(game_id)
-        added.add(game_id)
-    return added

@@ -1,5 +1,6 @@
-# Packages system apps and Developer Console builds, signs the catalog, and
-# publishes the site to GitHub Pages, where consoles read it (Arclet spec 7.1).
+# Signs approved Developer Console builds, writes the signed catalog and publishes
+# the site to GitHub Pages, where consoles read it. It compiles only the Store's own
+# system apps and drivers; games arrive already built by the Arclet-Builds worker.
 name: Publish
 
 on:
@@ -7,24 +8,13 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      restore_legacy_icons:
-        description: Restore Store default icons without rebuilding or changing listings
-        required: false
-        type: boolean
-        default: false
       release:
-        description: Approved release record from Arclet Developer Console
-        required: false
-        type: string
-      archived_source_bytes:
-        description: Approved large build byte count from Arclet Network (normally empty)
+        description: Approved record from the Arclet Developer Console
         required: false
         type: string
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -32,85 +22,49 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.archived_source_bytes == '')
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
-      actions: read
     steps:
+      # The newest approvals, including those recorded while this run was waiting.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
-      - name: Select publishing mode
-        id: mode
-        env:
-          REVIEWED_RELEASE: ${{ inputs.release }}
-          RESTORE_LEGACY_ICONS: ${{ inputs.restore_legacy_icons }}
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
-          release = json.loads(os.environ["REVIEWED_RELEASE"] or "{}")
-          icons = os.environ["RESTORE_LEGACY_ICONS"] == "true"
-          if icons and release:
-              raise SystemExit("Icon repair cannot be combined with a Developer Console release.")
-          print("mode=" + ("icons" if icons else "listing" if release.get("kind") == "listing" else "full"))
-          PY
+          ref: main
       - name: Developer Console builds
-        if: steps.mode.outputs.mode != 'icons'
         uses: actions/checkout@v4
         with:
           repository: ${{ vars.ARCLET_BUILD_REPO }}
           ssh-key: ${{ secrets.ARCLET_BUILD_READ_KEY }}
           path: private-builds
           persist-credentials: false
+          sparse-checkout: |
+            builds
+            assets
       - name: Arclet OS
         run: |
-          repo=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["repo"])')
-          ref=$(python3 -c 'import json; print(json.load(open("store.json"))["arclet"]["ref"])')
-          if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
-            git init --quiet ../arclet
-            git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$repo" "$ref"
-            git -C ../arclet checkout --detach FETCH_HEAD
-            test "$(git -C ../arclet rev-parse HEAD)" = "$ref"
-          else
-            git clone --depth 1 --branch "$ref" "https://github.com/$repo" ../arclet
-          fi
+          repo=$(jq -er .arclet.repo store.json)
+          ref=$(jq -er .arclet.ref store.json)
+          git init --quiet ../arclet
+          git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$repo" "$ref"
+          git -C ../arclet checkout --quiet --detach FETCH_HEAD
+          test "$(git -C ../arclet rev-parse HEAD)" = "$ref"
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Prepare pinned Arclet toolchain
-        run: |
-          cd ../arclet
-          if test -f toolchain.lock.json || test -f vendor/arclet-toolchain.lock.json; then
-            ./arclet bootstrap-toolchain
-          fi
-      - name: Download the last successful Pages build
-        if: steps.mode.outputs.mode != 'full'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run=$(gh run list --workflow publish.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          if ! [[ "$run" =~ ^[0-9]+$ ]]; then
-            echo "::error::No successful Store Pages deployment is available as a base."
-            exit 1
-          fi
-          gh run download "$run" --name github-pages --dir "$RUNNER_TEMP/previous-pages" || {
-            echo "::error::The last deployed artifact is unavailable. Restore the Store baseline before retrying."
-            exit 1
-          }
-          test -f "$RUNNER_TEMP/previous-pages/artifact.tar"
-      - name: Cache PlatformIO
-        if: steps.mode.outputs.mode == 'full'
-        uses: actions/cache@v4
+          python-version: '3.12'
+      - uses: actions/cache@v4
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-arclet-toolchain-v1
-      - name: Compilers (the firmware's toolchain)
-        if: steps.mode.outputs.mode == 'full'
-        run: pip install platformio pillow && cd ../arclet && pio pkg install -e breadboard-mono -e h1-s3-r1
-      - name: Image tools for listing-only deployment
-        if: steps.mode.outputs.mode == 'listing'
-        run: pip install pillow
+      - name: Pinned SDK and the firmware's compilers
+        run: |
+          pip install platformio pillow
+          cd ../arclet
+          ./arclet bootstrap-toolchain
+          pio pkg install -e breadboard-mono -e h1-s3-r1
+      - name: Test the publisher
+        run: ARCLET=../arclet python3 -W ignore::ResourceWarning -m unittest discover -s tools
       - name: Store key
         env:
           STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
@@ -124,48 +78,30 @@ jobs:
           printf '%s' "$STORE_CERT" | base64 -d > "$RUNNER_TEMP/store.cert"
       - name: Build and sign
         env:
-          ARCLET_STORE_GIT_BLOB_LIMIT_BYTES: ${{ vars.ARCLET_STORE_GIT_BLOB_LIMIT_BYTES }}
           REVIEWED_RELEASE: ${{ inputs.release }}
-        run: |
-          args=()
-          case "${{ steps.mode.outputs.mode }}" in
-            icons) args+=(--restore-legacy-icons --published-base "$RUNNER_TEMP/previous-pages/artifact.tar") ;;
-            listing) args+=(--builds private-builds --listing-base "$RUNNER_TEMP/previous-pages/artifact.tar") ;;
-            full) args+=(--builds private-builds) ;;
-            *) exit 1 ;;
-          esac
-          python3 tools/publish.py --arclet ../arclet --out site --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert" "${args[@]}"
-      - name: Record approved release
+        run: >-
+          python3 tools/publish.py --arclet ../arclet --builds private-builds --out site
+          --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
+      - name: The console's own reader accepts the site
+        run: python3 ../arclet/os/tests/run_store_site.py site/v1 ../arclet/keys/project.pub
+      - name: Record the approval
         if: inputs.release
         run: |
           git add reviewed-releases.json reviewed-listings.json
           if ! git diff --cached --quiet; then
-            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record reviewed game release"
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Record a reviewed release"
             git push origin HEAD:main
           fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
-          retention-days: 90
-
-  archive:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.archived_source_bytes != ''
-    uses: ostapyrih/Arclet-Store/.github/workflows/publish-archived.yml@e9c98efcf0e1e1fb9643cc3162bdac2a82d18311
-    permissions:
-      contents: write
-      id-token: write
-    secrets:
-      ARCLET_BUILD_READ_KEY: ${{ secrets.ARCLET_BUILD_READ_KEY }}
-      ARCLET_STORE_KEY: ${{ secrets.ARCLET_STORE_KEY }}
-      ARCLET_STORE_CERT: ${{ secrets.ARCLET_STORE_CERT }}
 
   deploy:
-    needs: [build, archive]
-    if: >-
-      always() &&
-      ((needs.build.result == 'success' && needs.archive.result == 'skipped') ||
-       (needs.build.result == 'skipped' && needs.archive.result == 'success'))
-    runs-on: ubuntu-latest
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

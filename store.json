@@ -1,20 +1,12 @@
 {
   "arclet": {
     "repo": "ostapyrih/Arclet",
-    "ref": "347b559c94b24ce4867b82d8ff9b5f080b99ceca"
+    "ref": "17a496d1a59671b524b23c80d762e668765bd951"
   },
-  "games": [
-    "arclet:apps/store",
-    "arclet:apps/j2me",
-    "arclet:drivers/soft3d"
-  ],
-  "published_builds": {},
-  "system_apps": [
-    "store",
-    "j2me"
-  ],
-  "drivers": [
-    "soft3d"
+  "system": [
+    "apps/store",
+    "apps/j2me",
+    "drivers/soft3d"
   ],
   "unlisted_games": [
     "award-board-canary",

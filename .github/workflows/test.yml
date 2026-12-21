@@ -1,0 +1,67 @@
+name: Test
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  publisher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arclet OS
+        run: |
+          git init --quiet ../arclet
+          git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$(jq -er .arclet.repo store.json)" "$(jq -er .arclet.ref store.json)"
+          git -C ../arclet checkout --quiet --detach FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow && cd ../arclet && ./arclet bootstrap-toolchain
+      - run: ARCLET=../arclet python3 -W ignore::ResourceWarning -m unittest discover -s tools
+
+  # The real system apps, signed by a key made here: everything Publish does except games.
+  system:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Arclet OS
+        run: |
+          git init --quiet ../arclet
+          git -C ../arclet fetch --no-tags --depth=1 "https://github.com/$(jq -er .arclet.repo store.json)" "$(jq -er .arclet.ref store.json)"
+          git -C ../arclet checkout --quiet --detach FETCH_HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-arclet-toolchain-v1
+      - run: |
+          pip install platformio pillow
+          cd ../arclet
+          ./arclet bootstrap-toolchain
+          pio pkg install -e breadboard-mono -e h1-s3-r1
+      - name: Publish without games
+        run: |
+          mkdir "$RUNNER_TEMP/builds"
+          export K="$RUNNER_TEMP" PYTHONPATH=../arclet/build/toolchain/sdk/sdk/tools
+          python3 - <<'PY'
+          import arckeys, ed25519, os
+          from pathlib import Path
+          k = Path(os.environ["K"])
+          for name in ("root", "store"):
+              seed = os.urandom(32)
+              (k / f"{name}.key").write_text(seed.hex())
+              (k / f"{name}.pub").write_text(ed25519.public_key(seed).hex())
+          arckeys.cert(str(k / "root.key"), str(k / "store.pub"), "store", str(k / "store.cert"))
+          PY
+          python3 tools/publish.py --arclet ../arclet --builds "$K/builds" --out site --key "$K/store.key" --cert "$K/store.cert"
+          python3 ../arclet/os/tests/run_store_site.py site/v1 "$K/root.pub"
+          ls -l site/games

@@ -2,18 +2,13 @@
 
 import base64
 import binascii
-import datetime
 import hashlib
 import json
 from pathlib import Path
 import re
-import shutil
-import tempfile
 from urllib.parse import unquote, urljoin, urlsplit
 
-import listing_reviews
 import reviewed
-from package_limits import MAX_ARC_BYTES, MAX_PAGES_SITE
 
 PUBLIC_BASE = "https://ostapyrih.github.io/Arclet-Store/"
 FORMAT = 1
@@ -24,8 +19,8 @@ DETAIL_BYTES = SYSTEM_BYTES = 16384
 INDEX_BYTES = 1024
 MAX_GAMES = 4096
 MAX_SYSTEM = 8
-REVISION = re.compile(r"[0-9a-f]{64}")
-SUMMARY_FIELDS = ("genre", "version", "size", "arch", "min_system", "abi", "manifest",
+MAX_TARGETS = 8
+SUMMARY_FIELDS = ("genre", "version", "min_system", "abi", "manifest",
                   "display", "requires", "icon_base64", "cover", "kind")
 
 
@@ -50,13 +45,6 @@ def wire(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
-def date_string(value):
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
-        raise ValueError("invalid catalog date")
-    datetime.date.fromisoformat(value)
-    return value
-
-
 def absolute_url(value, public_base):
     if not isinstance(value, str) or not value or len(value.encode("utf-8")) > 512:
         raise ValueError("invalid catalog asset URL")
@@ -74,26 +62,24 @@ def absolute_url(value, public_base):
     return result
 
 
-def packages(row):
-    variants = row.get("downloads", {})
-    if not isinstance(variants, dict):
-        raise ValueError("invalid catalog downloads")
-    for entry in (row, *variants.values()):
-        if not isinstance(entry, dict) or type(entry.get("size")) is not int or entry["size"] < 1:
-            raise ValueError("invalid signed package size")
-        yield entry
+def targets(game, public_base):
+    """{target: {url, size, sha512, build_sha512}}; system modules have no reviewed build."""
+    rows = game.get("targets")
+    if not isinstance(rows, dict) or not 1 <= len(rows) <= MAX_TARGETS:
+        raise ValueError(f"{game['id']!r} needs one to {MAX_TARGETS} targets")
+    fields = {"url", "size", "sha512"} | ({"build_sha512"} if "source_digest" in game else set())
+    for target, entry in rows.items():
+        if (not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,26}", target) or not isinstance(entry, dict) or set(entry) != fields
+                or type(entry["size"]) is not int or not 0 < entry["size"] <= reviewed.MAX_PACKAGE + 200
+                or any(not reviewed.HASH.fullmatch(str(entry[k])) for k in fields & {"sha512", "build_sha512"})):
+            raise ValueError(f"invalid {target} package of {game['id']!r}")
+    return {target: dict(entry, url=absolute_url(entry["url"], public_base)) for target, entry in rows.items()}
 
 
-def check_pages_budget(site):
-    total = sum(path.stat().st_size for path in Path(site).rglob("*") if path.is_file())
-    if total > MAX_PAGES_SITE:
-        raise ValueError(f"Store site exceeds the {MAX_PAGES_SITE}-byte Pages budget")
-
-
-def normalized_records(catalog, public_base):
+def normalized_records(records, public_base):
     seen = set()
     system, games = [], []
-    for original in catalog["games"]:
+    for original in records:
         if not isinstance(original, dict):
             raise ValueError("invalid Store record")
         game = dict(original)
@@ -101,26 +87,13 @@ def normalized_records(catalog, public_base):
         if not isinstance(gid, str) or not reviewed.ID.fullmatch(gid) or gid in seen:
             raise ValueError("invalid or duplicate Store Game ID")
         seen.add(gid)
-        if game.get("sessions") and (not isinstance(game.get("build_sha512"), str)
-                                     or not re.fullmatch(r"[a-f0-9]{128}", game["build_sha512"])):
-            raise ValueError(f"{gid!r} sessions require the approved source build digest")
-        game["url"] = absolute_url(game["url"], public_base)
+        game["targets"] = targets(game, public_base)
         if "cover" in game:
             game["cover"] = absolute_url(game["cover"], public_base)
         if "screenshots" in game:
             if not isinstance(game["screenshots"], list) or len(game["screenshots"]) > 6:
                 raise ValueError("invalid catalog screenshots")
             game["screenshots"] = [absolute_url(v, public_base) for v in game["screenshots"]]
-        for package in packages(game):
-            if package["size"] > MAX_ARC_BYTES:
-                raise ValueError(f"{gid!r} final signed package exceeds {MAX_ARC_BYTES} bytes")
-            if not isinstance(package.get("sha512"), str) or not re.fullmatch(r"[a-f0-9]{128}", package["sha512"]):
-                raise ValueError("invalid catalog package digest")
-        if "downloads" in game:
-            if not isinstance(game["downloads"], dict):
-                raise ValueError("invalid catalog downloads")
-            game["downloads"] = {arch: dict(v, url=absolute_url(v["url"], public_base))
-                                 for arch, v in game["downloads"].items()}
         if "icon_base64" in game:
             try:
                 raw = base64.b64decode(game["icon_base64"], validate=True)
@@ -133,6 +106,9 @@ def normalized_records(catalog, public_base):
         if game.get("kind") in ("system", "driver"):  # drivers come with the system list
             system.append(game)
         elif game.get("kind") in (None, "", "game"):
+            if (type(game.get("review_id")) is not int or game["review_id"] < 1
+                    or not reviewed.HASH.fullmatch(str(game.get("source_digest")))):
+                raise ValueError(f"{gid!r} has no approved release")
             games.append(game)
         else:
             raise ValueError("unknown catalog record kind")
@@ -161,8 +137,8 @@ def localized(game, key, limit):
 
 def summary(game):
     row = {key: game[key] for key in SUMMARY_FIELDS if key in game}
-    row.update(id=game["id"], name=localized(game, "name", 96),
-               description=localized(game, "description", 128))
+    row.update(id=game["id"], targets={t: {"size": p["size"]} for t, p in game["targets"].items()},
+               name=localized(game, "name", 96), description=localized(game, "description", 128))
     for label in ("author", "publisher"):
         if game.get(label):
             row[label] = clipped(game[label], 96)
@@ -180,9 +156,8 @@ def bounded(value, limit, label):
     return data
 
 
-def documents(catalog, public_base=PUBLIC_BASE):
-    date = date_string(catalog.get("date"))
-    system, games = normalized_records(catalog, public_base)
+def documents(date, system, games, public_base=PUBLIC_BASE):
+    system, games = normalized_records([*system, *games], public_base)
     canonical = wire(dict(format=FORMAT, schema=SCHEMA, date=date, system=system, games=games))
     revision = hashlib.sha256(canonical).hexdigest()
     header = dict(format=FORMAT, revision=revision)
@@ -203,102 +178,10 @@ def documents(catalog, public_base=PUBLIC_BASE):
     return outputs
 
 
-def write(site, catalog, key, certificate, sign, public_base=PUBLIC_BASE):
-    outputs = documents(catalog, public_base)
-    site = Path(site)
-    version = "v1"
-    with tempfile.TemporaryDirectory(prefix=f".{version}-stage-", dir=site) as stage:
-        staging = Path(stage, version)
-        for path, data in outputs.items():
-            dest = staging / path
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(data)
-            dest.with_suffix(".json.sig").write_bytes(certificate + sign(data, key))
-        # Listing-only artifacts carry a previous v1 tree. Keep just the new
-        # revision; clients fetch the current index before requesting its files.
-        current = site / version
-        if current.exists():
-            shutil.rmtree(current)
-        staging.rename(current)
-
-
-def read_limited(path, limit):
-    with path.open("rb") as f:
-        data = f.read(limit + 1)
-    if len(data) > limit:
-        raise ValueError(f"{path.name} exceeds {limit} bytes")
-    return data
-
-
-def unique_key_pairs(pairs):
-    out = {}
-    for key, value in pairs:
-        if key in out:
-            raise ValueError("duplicate key in catalog JSON")
-        out[key] = value
-    return out
-
-
-def read(site, root, verify, public_base=PUBLIC_BASE):
-    site = Path(site)
-    return read_documents(lambda name, limit: read_limited(site / name, limit), root, verify, public_base)
-
-
-def read_documents(fetch, root, verify, public_base=PUBLIC_BASE):
-    """Verify one complete canonical v1 revision, on disk or on Pages."""
-    actual = {}
-
-    def signed(path, limit):
-        data = fetch("v1/" + path, limit)
-        sig = fetch("v1/" + path + ".sig", 200)
-        listing_reviews.verify_catalog(data, sig, root, verify)
-        obj = json.loads(data, object_pairs_hook=unique_key_pairs)
-        if not isinstance(obj, dict) or type(obj.get("format")) is not int or obj["format"] != FORMAT:
-            raise ValueError("unexpected catalog document format")
-        actual[path] = data
-        return obj
-
-    index = signed("index.json", INDEX_BYTES)
-    if index.get("schema") != SCHEMA:
-        raise ValueError("unsupported Store v1 catalog schema")
-    rev, pages, total = index.get("revision"), index.get("pages"), index.get("total")
-    if (not isinstance(rev, str) or not REVISION.fullmatch(rev) or
-            type(pages) is not int or type(total) is not int or not 0 <= pages <= total <= MAX_GAMES or
-            (pages == 0) != (total == 0) or total > pages * PAGE_GAMES):
-        raise ValueError("invalid catalog index")
-    date = date_string(index.get("date"))
-
-    def scoped(path, limit):
-        obj = signed(f"{rev}/{path}", limit)
-        if obj.get("revision") != rev:
-            raise ValueError("mixed catalog revisions")
-        return obj
-
-    system = scoped("system.json", SYSTEM_BYTES).get("games")
-    if not isinstance(system, list) or len(system) > MAX_SYSTEM:
-        raise ValueError("invalid system catalog")
-
-    games, ids = [], set()
-    for page in range(1, pages + 1):
-        obj = scoped(f"pages/{page}.json", PAGE_BYTES)
-        rows = obj.get("games")
-        if type(obj.get("page")) is not int or obj["page"] != page or not isinstance(rows, list) or not 1 <= len(rows) <= PAGE_GAMES:
-            raise ValueError("invalid catalog page")
-        for row in rows:
-            gid = row.get("id") if isinstance(row, dict) else None
-            if not isinstance(gid, str) or not reviewed.ID.fullmatch(gid) or gid in ids or len(games) >= total:
-                raise ValueError("invalid or duplicate catalog Game ID")
-            ids.add(gid)
-            detail = scoped(f"games/{gid}.json", DETAIL_BYTES).get("game")
-            if not isinstance(detail, dict) or detail.get("id") != gid:
-                raise ValueError("catalog detail Game ID mismatch")
-            games.append(detail)
-    if len(games) != total:
-        raise ValueError("catalog total mismatch")
-
-    # The canonical digest includes every record; matching all emitted bytes
-    # additionally checks summary consistency and the exact page partition.
-    catalog = dict(format=0, date=date, games=system + games)
-    if documents(catalog, public_base) != actual:
-        raise ValueError("catalog revision or summary does not match signed contents")
-    return catalog
+def write(site, date, system, games, sign, public_base=PUBLIC_BASE):
+    """sign(bytes) returns the certificate and signature stored beside each document."""
+    for path, data in documents(date, system, games, public_base).items():
+        dest = Path(site, "v1", path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        dest.with_suffix(".json.sig").write_bytes(sign(data))
