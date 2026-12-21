@@ -1,4 +1,4 @@
-"""Legacy Store compatibility plus the opt-in v2 publisher contract."""
+"""Canonical Store limits and end-to-end publishing with archived sources."""
 
 from contextlib import nullcontext
 import hashlib
@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 
 import archive_job
 import catalog_v1 as v1
-import catalog_v2 as v2
+from package_limits import MAX_GAME_PACKAGE, MAX_SYSTEM_PACKAGE
 import legacy_icons
 import listing_reviews
 import publish
@@ -32,44 +32,32 @@ def trees(site, version):
     return {p.relative_to(root).as_posix():p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
-class ModernCatalog(unittest.TestCase):
+class CanonicalCatalog(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.legacy = dict(format=0, date="2026-12-15", games=[game(1), game(2, kind="system"),
+        self.catalog = dict(format=0, date="2026-12-15", games=[game(1), game(2, kind="system"),
                            game(3, kind="driver", driver=DRIVER)])
 
-    def test_v2_off_has_identical_v1_files(self):
-        expected, actual = self.root / "before", self.root / "after"
-        expected.mkdir()
-        actual.mkdir()
-        v1.write(expected, self.legacy, None, b"", sign)
-        publish.write_catalogs(actual, self.legacy, None, b"", sign, v1.PUBLIC_BASE)
-        self.assertEqual(trees(actual, "v1"), trees(expected, "v1"))
-        self.assertFalse((actual / "v2").exists())
-
-    def test_legacy_is_exact_projection_and_v2_keeps_final_sizes(self):
+    def test_only_canonical_v1_keeps_large_games_and_variants(self):
         site = self.root
-        catalog = dict(self.legacy, games=self.legacy["games"] + [
-            game(4, size=v2.MAX_LEGACY_PACKAGE),
-            game(5, size=v2.MAX_GAME_PACKAGE),
+        catalog = dict(self.catalog, games=self.catalog["games"] + [
+            game(4, size=MAX_SYSTEM_PACKAGE),
+            game(5, size=MAX_GAME_PACKAGE),
             game(6, downloads={"esp32s3": {"url":"games/game-6-s3.arc",
-                  "size":v2.MAX_LEGACY_PACKAGE+1, "sha512":"c"*128}}),
+                  "size":MAX_SYSTEM_PACKAGE+1, "sha512":"c"*128}}),
         ])
-        publish.write_catalogs(site, catalog, None, b"", sign, v1.PUBLIC_BASE, include_v2=True)
-        self.assertEqual(json.loads((site / "v1/index.json").read_bytes())["format"], 1)
-        self.assertEqual(json.loads((site / "v2/index.json").read_bytes())["format"], 2)
-        old = {row["id"]: row for row in v1.read(site, ROOT, verify)["games"]}
-        modern = {row["id"]: row for row in v2.read(site, ROOT, verify)["games"]}
-        self.assertEqual(set(old), {"game-1","game-2","game-3","game-4"})
-        self.assertEqual(modern["game-5"]["size"], 134217728)
-        self.assertEqual(modern["game-6"]["downloads"]["esp32s3"]["size"], 16000000)
-        self.assertEqual(modern["game-4"], old["game-4"])
-        self.assertFalse(any("game-5" in path or "game-6" in path for path in trees(site, "v1")))
-        self.assertEqual(baseline.read_site(site, ROOT, verify), v2.read(site, ROOT, verify))
+        publish.write_catalogs(site, catalog, None, b"", sign, v1.PUBLIC_BASE)
+        index = json.loads((site / "v1/index.json").read_bytes())
+        self.assertEqual((index["format"], index["max_game_package_bytes"]), (1, MAX_GAME_PACKAGE))
+        self.assertEqual(set(p.name for p in site.iterdir()), {"v1"})
+        data = {row["id"]: row for row in v1.read(site, ROOT, verify)["games"]}
+        self.assertEqual(set(data), {f"game-{n}" for n in range(1,7)})
+        self.assertEqual(data["game-5"]["size"], MAX_GAME_PACKAGE)
+        self.assertEqual(data["game-6"]["downloads"]["esp32s3"]["size"], MAX_SYSTEM_PACKAGE+1)
 
-    def test_icon_maintenance_retains_large_binary_and_v2(self):
+    def test_icon_maintenance_retains_large_binary(self):
         old = self.root / "source"
         (old/"games").mkdir(parents=True)
         rows = []
@@ -89,30 +77,27 @@ class ModernCatalog(unittest.TestCase):
         row=game(5,id="modern-only",url=path,size=16_000_000,sha512=digest,downloads={},screenshots=[])
         row.pop("cover")
         catalog=dict(format=0,date="2026-12-19",games=rows+[row])
-        publish.write_catalogs(old,catalog,None,b"",sign,v1.PUBLIC_BASE,include_v2=True)
+        publish.write_catalogs(old,catalog,None,b"",sign,v1.PUBLIC_BASE)
         archive=self.root/"pages.tar"
         with tarfile.open(archive,"w") as tar:
             tar.add(old,arcname=".")
         out=self.root/"restored"
         self.assertEqual(publish.restore_legacy_icons(archive,out,ROOT,verify,None,b"",sign,{}),
                          set(legacy_icons.ART))
-        self.assertNotIn("modern-only",{row["id"] for row in v1.read(out,ROOT,verify)["games"]})
-        modern=v2.read(out,ROOT,verify)
+        modern=v1.read(out,ROOT,verify)
+        self.assertFalse((out / "v2").exists())
         self.assertEqual(listing_reviews.package_integrity(modern,out)[path],digest)
         self.assertEqual(next(row["size"] for row in modern["games"] if row["id"]=="modern-only"),16_000_000)
 
-    def test_real_limits_and_explicit_opt_in(self):
-        for row in (game(0, size=v2.MAX_GAME_PACKAGE+1),
+    def test_real_limits(self):
+        for row in (game(0, size=MAX_GAME_PACKAGE+1),
                     game(0, downloads={"esp32s3":{"url":"games/game-0-s3.arc",
-                        "size":v2.MAX_GAME_PACKAGE+1,"sha512":"a"*128}}),
-                    game(0, kind="system", size=v2.MAX_LEGACY_PACKAGE+1),
-                    game(0, kind="driver", driver=DRIVER, size=v2.MAX_LEGACY_PACKAGE+1),
+                        "size":MAX_GAME_PACKAGE+1,"sha512":"a"*128}}),
+                    game(0, kind="system", size=MAX_SYSTEM_PACKAGE+1),
+                    game(0, kind="driver", driver=DRIVER, size=MAX_SYSTEM_PACKAGE+1),
                     game(0, size=True)):
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, "signed package"):
-                v2.validate(dict(self.legacy, games=[row]))
-        with self.assertRaisesRegex(ValueError,"explicitly enabled"):
-            publish.write_catalogs(self.root, dict(self.legacy, games=[game(4,size=16_000_000)]),
-                                   None, b"", sign, v1.PUBLIC_BASE)
+                v1.documents(dict(self.catalog, games=[row]))
 
     def test_replacing_a_short_source_signature_can_exceed_the_final_limit(self):
         raw=arc_fixture()
@@ -154,42 +139,19 @@ class ModernCatalog(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"above the Git limit"):
                 reviewed.checked_body(blob,"test-game",require_streamed=True)
 
-    def test_absence_is_the_only_valid_live_fallback(self):
-        binary = b"fixture"
-        row = game(1,size=len(binary),sha512=hashlib.sha512(binary).hexdigest(),
-                   cover="listing-media/game-1/22/cover.png",screenshots=[],downloads={})
-        files={"games/game-1.arc":binary,"listing-media/game-1/22/cover.png":b"image"}
+    def test_baseline_never_requests_an_alternate_format(self):
+        visited = []
         def fetch(path, _limit):
-            if path not in files:
-                raise HTTPError(path,404,"fixture missing",None,None)
-            return files[path]
-        catalog = dict(self.legacy,games=[row])
-        for version in (1,2):
-            new={f"v{version}/{path}":value for path,value in v1.documents(catalog,protocol=version).items()}
-            files.update(new)
-            files.update({path+".sig":sign(value,None) for path,value in new.items()})
-            # Initially a pre-v2 store can be restored. On the second pass
-            # every v2 child and signature is required, not just its index.
-            restored = baseline.restore_live(self.root/f"restored-{version}",ROOT,verify,fetch,prefer_v2=True)
-            self.assertEqual(restored["games"][0]["id"],"game-1")
-        files["v2/index.json.sig"]=b"bad"
-        with self.assertRaisesRegex(ValueError,"signature"):
-            baseline.restore_live(self.root/"bad-signature",ROOT,verify,fetch,prefer_v2=True)
-        del files["v2/index.json.sig"]
+            visited.append(path)
+            raise HTTPError(path,404,"fixture missing",None,None)
         with self.assertRaises(HTTPError):
-            baseline.restore_live(self.root/"missing-signature",ROOT,verify,fetch,prefer_v2=True)
-        files["v2/index.json.sig"]=sign(files["v2/index.json"],None)
-        changed = dict(catalog,games=[dict(row,genre="adventure")])
-        new={f"v1/{path}":value for path,value in v1.documents(changed).items()}
-        files.update(new)
-        files.update({path+".sig":sign(value,None) for path,value in new.items()})
-        with self.assertRaisesRegex(ValueError,"projection"):
-            baseline.restore_live(self.root/"mismatched-projection",ROOT,verify,fetch,prefer_v2=True)
+            baseline.restore_live(self.root/"missing", ROOT, verify, fetch)
+        self.assertEqual(visited, ["v1/index.json"])
 
 
 @unittest.skipUnless(os.environ.get("ARCLET_STORE_TEST_LARGE") == "1", "opt-in 128 MiB filesystem/signing fixture")
 class ExactSizePublish(unittest.TestCase):
-    def test_reviewed_full_cli_signs_at_exact_ceiling_and_preserves_legacy(self):
+    def test_reviewed_full_cli_signs_at_exact_ceiling(self):
         self.publish_fixture(archived=False)
 
     def test_archived_review_full_cli_uses_oidc_and_signs_at_exact_ceiling(self):
@@ -201,7 +163,7 @@ class ExactSizePublish(unittest.TestCase):
     def publish_fixture(self, *, archived, reusable=False):
         sdk = Path(os.environ["ARCLET_SDK"]).resolve()
         os_tools = sdk / "os/tools"
-        tools = os_tools if os_tools.is_dir() else sdk / "sdk/tools"
+        tools = os_tools
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             fake_sdk = root / "arclet"
@@ -258,7 +220,7 @@ class ExactSizePublish(unittest.TestCase):
             project = "large-fixture"
             base = bytearray(arc_fixture(game=project,min_os=(0,2,8),signed=False))
             _,_,_,_,_,table,_,_=reviewed.HEADER.unpack_from(base)
-            body_end = v2.MAX_GAME_PACKAGE-len(cert)-72
+            body_end = MAX_GAME_PACKAGE-len(cert)-72
             base[table+3] = 3  # actual streamed native resource mode (XIP2)
             data_size = body_end-len(base)
             struct.pack_into("<I",base,table+16,data_size)
@@ -295,7 +257,7 @@ class ExactSizePublish(unittest.TestCase):
             # A reusable archive release never runs the mutable OS builder,
             # even if a configured regular source could not be checked out.
             (root/"store.json").write_text(json.dumps(dict(
-                games=["arclet:must-not-touch-system"] if reusable else [], catalog_v2=True,
+                games=["arclet:must-not-touch-system"] if reusable else [],
                 unlisted_games=["game-4"] if reusable else [])))
             (root/"motd.txt").write_text("Fixture")
             shutil.copyfile(Path(publish.HERE,"favicon.svg"),root/"favicon.svg")
@@ -329,9 +291,9 @@ class ExactSizePublish(unittest.TestCase):
             if archived:
                 self.assertEqual([host for host, _, _ in calls], [ISSUER_HOST,NETWORK_HOST,NETWORK_HOST])
                 self.assertFalse(staged.exists())
-            legacy=v1.read(site,root_pub,ed25519.verify)
-            modern=v2.read(site,root_pub,ed25519.verify)
-            self.assertEqual({row["id"] for row in legacy["games"]},{row["id"] for row in rows})
+            modern=v1.read(site,root_pub,ed25519.verify)
+            self.assertFalse((site / "v2").exists())
+            self.assertFalse((site / "catalog.json").exists())
             for path, data in old_packages.items():
                 self.assertEqual((site/path).read_bytes(),data)
             for original_row in rows:
@@ -339,7 +301,7 @@ class ExactSizePublish(unittest.TestCase):
                 self.assertEqual(retained["sha512"],original_row["sha512"])
             result=next(row for row in modern["games"] if row["id"]==project)
             self.assertEqual((result["size"],result["build_sha512"],result["review_id"]),
-                             (v2.MAX_GAME_PACKAGE,source_digest,14))
+                             (MAX_GAME_PACKAGE,source_digest,14))
             self.assertNotEqual(result["sha512"],source_digest)
             final_path=site/baseline.asset_name(result["url"],v1.PUBLIC_BASE)
             final=final_path.read_bytes()

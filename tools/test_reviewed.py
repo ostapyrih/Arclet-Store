@@ -1,4 +1,4 @@
-"""Run after building Session Lab from the pinned SDK in the sibling Arclet checkout."""
+"""Exercise reviewed native publishing with the pinned OS tools and an ABI fixture."""
 import base64
 import hashlib
 import json
@@ -11,21 +11,20 @@ import unittest
 from unittest.mock import patch
 
 import reviewed
+from abi_fixture import package as arc_fixture
 
 sdk = Path(os.environ.get("ARCLET_STORE_TEST_ARCLET", Path(__file__).resolve().parents[2] / "Arclet"))
 tools = sdk / "os/tools"
-modern = (tools / "arccatalog.py").is_file()
-sys.path.insert(0, str(tools if modern else sdk / "sdk/tools"))
-fixtures = sdk / ("build/toolchain/sdk/sdk/examples" if modern else "sdk/examples")
+sys.path.insert(0, str(tools))
 import arccatalog
 import arcrelease
 
 
 class Reviewed(unittest.TestCase):
     def test_policy_and_retry(self):
-        blob = (sdk/"build/games/session-lab.arc").read_bytes()
-        meta = json.loads((fixtures/"session-lab/game.json").read_text())
-        game = meta["id"]
+        game = "session-lab"
+        blob = arc_fixture(game=game, version=0x000400, sessions=True)
+        meta = dict(id=game, author="Tester", sessions=dict(max_players=4, player_create=True, relay=True, wasm=False))
         digest = hashlib.sha512(blob).hexdigest()
         record = dict(id=1,game=game,sha512=digest,title="Demo",description="",
                       compatibility=reviewed.checked_body(blob,game)[3])
@@ -40,7 +39,9 @@ class Reviewed(unittest.TestCase):
             assets.mkdir(parents=True)
             (assets/icon_name).write_bytes(icon)
             record["assets"] = {"icon": icon_name}
-            args=SimpleNamespace(key=sdk/"keys/dev.key",cert=None,builds=root)
+            signing_key = root / "test.key"
+            signing_key.write_text(bytes(range(32)).hex())
+            args=SimpleNamespace(key=signing_key,cert=None,builds=root)
             registry=root/"approved.json"
             public = {}
             def publish(item):
@@ -78,7 +79,7 @@ class Reviewed(unittest.TestCase):
             existing = dict(meta,version="0.3.0",cover="old.png",icon="old.png",kind="game")
             with tempfile.TemporaryDirectory() as work:
                 (folder,package),version = reviewed.materialize(
-                    dict(record,assets={}),root,Path(work),sdk/"keys/dev.key",None,
+                    dict(record,assets={}),root,Path(work),signing_key,None,
                     arcrelease.sign,original=(Path("."),existing))
                 stored=json.loads((folder/"game.json").read_text())
                 self.assertNotIn("cover",stored)

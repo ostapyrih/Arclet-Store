@@ -20,7 +20,7 @@ import publish
 SDK = Path(os.environ.get("ARCLET_SDK", "../Arclet")).resolve()
 
 
-TOOLS = "os/tools" if (SDK / "os/tools/arccatalog.py").is_file() else "sdk/tools"
+TOOLS = "os/tools"
 
 
 @unittest.skipUnless((SDK / TOOLS / "ed25519.py").is_file(), "set ARCLET_SDK to an Arclet checkout")
@@ -74,15 +74,15 @@ class ListingPublish(unittest.TestCase):
                            description="Новий опис", description_en="New copy", assets={"icon":self.media.name},
                            removed_assets=[])
         self.registry = self.root / "reviewed-listings.json"
-        (self.root / "store.json").write_text('{"catalog_mode": "dual"}')
+        (self.root / "store.json").write_text('{}')
         shutil.copyfile(Path(publish.HERE, "favicon.svg"), self.root / "favicon.svg")
         self.archive = self.root / "artifact.tar"
         self.make_artifact()
 
     def make_artifact(self, corrupt=False):
-        data = json.dumps(self.catalog).encode()
-        (self.base / "catalog.json").write_bytes(data)
-        (self.base / "catalog.json.sig").write_bytes(b"bad" if corrupt else self.cert.read_bytes()+self.sign(data,self.key))
+        catalog_v1.write(self.base, self.catalog, self.key, self.cert.read_bytes(), self.sign)
+        if corrupt:
+            (self.base / "v1/index.json.sig").write_bytes(b"bad")
         with tarfile.open(self.archive, "w") as archive:
             for child in self.base.iterdir():
                 archive.add(child,arcname=child.name)
@@ -97,23 +97,23 @@ class ListingPublish(unittest.TestCase):
         return out
 
     def test_listing_changes_only_metadata_and_retries(self):
+        expected = catalog_v1.read(self.base, self.pub, self.verify)
         self.record["genre"] = "adventure"
         site = self.publish()
-        data = (site/"catalog.json").read_bytes()
-        listing_reviews.verify_catalog(data,(site/"catalog.json.sig").read_bytes(),self.pub,self.verify)
-        result = json.loads(data)
-        self.assertEqual(listing_reviews.build_fields(result),listing_reviews.build_fields(self.catalog))
+        data = (site / "v1/index.json").read_bytes()
+        result = catalog_v1.read(site, self.pub, self.verify)
+        self.assertEqual(listing_reviews.build_fields(result),listing_reviews.build_fields(expected))
         row = result["games"][0]
         self.assertEqual(row["listing_review_id"],11)
         self.assertEqual(row["name"]["en"],"New title")
         self.assertEqual(row["genre"], "adventure")
         self.assertEqual(row["description"]["en"],"New copy")
-        self.assertEqual(row["cover"],"games/tiny/cover.svg")
+        self.assertEqual(row["cover"],catalog_v1.PUBLIC_BASE + "games/tiny/cover.svg")
         self.assertNotEqual(row["icon_base64"],self.catalog["games"][0]["icon_base64"])
         for path, contents in self.used.items():
             self.assertEqual((site/path).read_bytes(),contents)
         self.assertIn("New title",(site/"index.html").read_text())
-        self.assertEqual((self.publish("retry")/"catalog.json").read_bytes(),data)
+        self.assertEqual((self.publish("retry")/"v1/index.json").read_bytes(),data)
         self.record["title_en"] = "Unreviewed retry"
         with self.assertRaisesRegex(ValueError,"changed during retry"):
             self.publish("bad-retry")
@@ -137,27 +137,26 @@ class ListingPublish(unittest.TestCase):
     def test_historic_listing_retry_without_category_keeps_prior_choice(self):
         self.record["genre"] = "simulation"
         first = self.publish()
-        self.catalog = json.loads((first / "catalog.json").read_bytes())
+        self.catalog = catalog_v1.read(first, self.pub, self.verify)
         self.make_artifact()
         self.record["id"] += 1
         self.record.pop("genre")
         site = self.publish("second")
-        self.assertEqual(json.loads((site / "catalog.json").read_bytes())["games"][0]["genre"], "simulation")
+        self.assertEqual(catalog_v1.read(site, self.pub, self.verify)["games"][0]["genre"], "simulation")
         saved = listing_reviews.registry_with(self.registry)["tiny"]
         self.assertNotIn("genre", saved["review"])
         self.assertEqual(saved["effective"]["genre"], "simulation")
-        self.assertEqual((self.publish("repeat") / "catalog.json").read_bytes(), (site / "catalog.json").read_bytes())
+        self.assertEqual((self.publish("repeat") / "v1/index.json").read_bytes(), (site / "v1/index.json").read_bytes())
 
     def test_publish_v1_only_from_a_previous_v1_artifact(self):
         first = self.publish()
         decoded = catalog_v1.read(first, self.pub, self.verify)
         self.assertEqual(decoded["games"][0]["listing_review_id"], 11)
-        # Promote a dual artifact to v1-only using the same metadata path;
-        # then exercise a second listing update with no legacy files at all.
+        # A second listing update uses the same canonical signed snapshot.
         self.base = first
         self.catalog = decoded
         self.make_artifact()
-        (self.root / "store.json").write_text('{"catalog_mode": "v1-only"}')
+        (self.root / "store.json").write_text('{}')
         self.record["id"] = 12
         self.record["genre"] = "strategy"
         second = self.publish("v1-only")
@@ -186,7 +185,7 @@ class ListingPublish(unittest.TestCase):
 
     def test_removal_and_future_builds(self):
         self.record.update(assets={},removed_assets=["icon"])
-        row=json.loads((self.publish()/"catalog.json").read_text())["games"][0]
+        row=catalog_v1.read(self.publish(), self.pub, self.verify)["games"][0]
         self.assertNotIn("icon_base64",row)
         self.assertIn("cover",row)
         self.assertEqual(row["genre"], "rpg")

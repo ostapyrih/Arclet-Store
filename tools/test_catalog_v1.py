@@ -23,7 +23,7 @@ def game(n, **kwargs):
     row = dict(id=f"game-{n}", url=f"games/game-{n}.arc", version="1.0.0",
                name={"en": f"Game {n}", "uk": f"Гра {n}"}, description={"en": "Дім 🏠 " * 120},
                genre="arcade", size=63, sha512="a" * 128, arch=["esp32", "esp32s3"],
-               server=1, sessions={"seats": 4}, publisher="Studio", author="Author",
+               server=1, sessions={"seats": 4}, build_sha512="c" * 128, publisher="Studio", author="Author",
                downloads={"esp32s3": {"url": f"games/game-{n}-s3.arc", "size": 63, "sha512": "b" * 128}},
                cover=f"games/game-{n}/cover.png", screenshots=[f"games/game-{n}/screen.jpg"])
     row.update(kwargs)
@@ -103,21 +103,28 @@ class PagedCatalog(unittest.TestCase):
         forged = v1.wire(row)
         page.write_bytes(forged)
         with self.assertRaisesRegex(ValueError, "signature"):
-            v1.read(self.site, ROOT, verify, allow_legacy=True)
+            v1.read(self.site, ROOT, verify)
         page.with_suffix(".json.sig").write_bytes(sign(forged, None))
         with self.assertRaisesRegex(ValueError, "summary"):
-            v1.read(self.site, ROOT, verify, allow_legacy=True)
+            v1.read(self.site, ROOT, verify)
         (self.site / "v1/index.json").unlink()
         with self.assertRaises(FileNotFoundError):
-            v1.read(self.site, ROOT, verify, allow_legacy=True)
-
-    def test_legacy_requires_explicit_publisher_transition(self):
-        legacy = v1.wire(self.catalog)
-        (self.site / "catalog.json").write_bytes(legacy)
-        (self.site / "catalog.json.sig").write_bytes(sign(legacy, None))
-        with self.assertRaisesRegex(ValueError, "required"):
             v1.read(self.site, ROOT, verify)
-        self.assertEqual(v1.read(self.site, ROOT, verify, allow_legacy=True), self.catalog)
+
+    def test_signed_obsolete_v1_and_flat_catalog_cannot_be_read(self):
+        v1.write(self.site, self.catalog, None, b"", sign)
+        index = self.site / "v1/index.json"
+        old = json.loads(index.read_bytes())
+        del old["max_game_package_bytes"]
+        obsolete = v1.wire(old)
+        index.write_bytes(obsolete)
+        index.with_suffix(".json.sig").write_bytes(sign(obsolete, None))
+        with self.assertRaisesRegex(ValueError, "schema"):
+            v1.read(self.site, ROOT, verify)
+        index.unlink()
+        (self.site / "catalog.json").write_bytes(v1.wire(self.catalog))
+        with self.assertRaises(FileNotFoundError):
+            v1.read(self.site, ROOT, verify)
 
     def test_rejects_duplicate_ids_cross_origin_and_overflow(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
@@ -130,6 +137,12 @@ class PagedCatalog(unittest.TestCase):
             v1.documents(dict(self.catalog, games=[game(1, other_field="x" * 17000)]))
         with self.assertRaisesRegex(ValueError, "system catalog"):
             v1.documents(dict(self.catalog, games=[game(1, kind="system", other_field="x" * 17000)]))
+
+    def test_sessions_require_original_not_served_build_digest(self):
+        row = game(1)
+        del row["build_sha512"]
+        with self.assertRaisesRegex(ValueError, "approved source build digest"):
+            v1.documents(dict(self.catalog, games=[row]))
 
     def test_a_driver_says_what_it_provides_and_needs(self):
         for bad in (None, dict(DRIVER, provides="gpu"), dict(DRIVER, version=0), dict(DRIVER, priority=-1),

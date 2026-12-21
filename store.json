@@ -1,6 +1,4 @@
 {
-  "catalog_mode": "v1-only",
-  "catalog_v2": true,
   "arclet": {
     "repo": "ostapyrih/Arclet",
     "ref": "2b796a57898a6167b2b32523a354bccbc0356957"

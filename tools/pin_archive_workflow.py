@@ -1,7 +1,6 @@
 """Render publish.yml's immutable archive caller; this is never run by CI."""
 
 import argparse
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -11,12 +10,6 @@ import sys
 CALLEE = "ostapyrih/Arclet-Store/.github/workflows/publish-archived.yml"
 FULL_SHA = re.compile(r"[a-f0-9]{40}")
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def replace_once(text, old, new):
-    if text.count(old) != 1:
-        raise ValueError("unexpected legacy publish.yml structure; review the migration manually")
-    return text.replace(old, new, 1)
 
 
 def pinned_caller(text, revision):
@@ -31,51 +24,7 @@ def pinned_caller(text, revision):
                 or text.count("  archive:\n") != 1 or "needs: [build, archive]" not in text):
             raise ValueError("unexpected activated publish.yml structure; review the migration manually")
         return pinned.sub(f"    uses: {CALLEE}@{revision}", text)
-    # The normal builder loses its OIDC capability entirely. Only the
-    # immutable reusable job can receive it. Direct archive mode never falls
-    # back into a legacy rebuild.
-    text = replace_once(text, """    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-      id-token: write
-""", """    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.archived_source_bytes == '')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-""")
-    for line in [
-        "          ARCLET_STORE_ARCHIVED_SOURCE_BYTES: ${{ inputs.archived_source_bytes }}\n",
-        "          ARCLET_STORE_SOURCE_ORIGIN: ${{ vars.ARCLET_STORE_SOURCE_ORIGIN }}\n",
-    ]:
-        if text.count(line) != 2:
-            raise ValueError("unexpected legacy publish.yml archive environment")
-        text = text.replace(line, "")
-    start = text.index('          archived = os.environ["ARCLET_STORE_ARCHIVED_SOURCE_BYTES"]\n')
-    end = text.index('          print("mode="', start)
-    text = text[:start] + text[end:]
-    return replace_once(text, """  deploy:
-    needs: build
-""", f"""  archive:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.archived_source_bytes != ''
-    uses: {CALLEE}@{revision}
-    permissions:
-      contents: write
-      id-token: write
-    secrets:
-      ARCLET_BUILD_READ_KEY: ${{{{ secrets.ARCLET_BUILD_READ_KEY }}}}
-      ARCLET_STORE_KEY: ${{{{ secrets.ARCLET_STORE_KEY }}}}
-      ARCLET_STORE_CERT: ${{{{ secrets.ARCLET_STORE_CERT }}}}
-
-  deploy:
-    needs: [build, archive]
-    if: >-
-      always() &&
-      ((needs.build.result == 'success' && needs.archive.result == 'skipped') ||
-       (needs.build.result == 'skipped' && needs.archive.result == 'success'))
-""")
+    raise ValueError("the reviewed archive workflow caller is not pinned")
 
 
 def supported_pin(revision, repo):
@@ -92,9 +41,9 @@ def supported_pin(revision, repo):
         for file in (".github/workflows/publish-archived.yml", "tools/archive_job.py", "tools/archived_source.py"):
             if not show(file):
                 raise ValueError("the immutable archive publisher is incomplete at that commit")
-        config = json.loads(show("store.json"))
-        if config.get("catalog_v2") is not True or config.get("catalog_replay_revision") is not None:
-            raise ValueError("enable catalog_v2 at the immutable publisher commit before creating a caller")
+        writer = show("tools/catalog_v1.py")
+        if '"max_game_package_bytes"' not in writer:
+            raise ValueError("pin a publisher that emits the canonical v1 index")
     except subprocess.CalledProcessError:
         raise ValueError("the immutable publisher commit or its required files are not available") from None
 

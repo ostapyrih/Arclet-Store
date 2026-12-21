@@ -45,11 +45,21 @@ class LegacyIcons(unittest.TestCase):
                 messages.append(data)
                 return b"signed"
 
-            publish.write_site(work, catalog, key=None, cert=None, sign=sign, mode="dual")
-            wire = (site / "catalog.json").read_bytes()
-            out = json.loads(wire)
-            self.assertIn(wire, messages)
-            self.assertEqual((site / "catalog.json.sig").read_bytes(), b"signed")
+            publish.write_site(work, catalog, key=None, cert=None, sign=sign)
+            index = json.loads((site / "v1/index.json").read_bytes())
+            details = site / "v1" / index["revision"] / "games"
+            out = dict(games=[])
+            for row in assets:
+                detail = details / (row["id"] + ".json")
+                wire = detail.read_bytes()
+                self.assertIn(wire, messages)
+                self.assertEqual(detail.with_suffix(".json.sig").read_bytes(), b"signed")
+                out["games"].append(json.loads(wire)["game"])
+            for row in assets:
+                row["url"] = catalog_v1.absolute_url(row["url"], catalog_v1.PUBLIC_BASE)
+            build = listing_reviews.build_fields(dict(games=assets))
+            self.assertFalse((site / "catalog.json").exists())
+            self.assertFalse((site / "v2").exists())
             self.assertEqual(listing_reviews.package_integrity(out, site), expected)
             self.assertEqual(listing_reviews.build_fields(out), build)
             self.assertEqual([row["icon_base64"] for row in out["games"]],

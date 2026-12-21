@@ -2,12 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
-from urllib import error, request
+from urllib import request
 from urllib.parse import unquote, urlsplit
 
 import catalog_v1
-import catalog_v2
 import listing_reviews
+from package_limits import MAX_PAGES_SITE
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -34,14 +34,11 @@ def asset_name(url, public_base):
     return unquote(urlsplit(url).path).removeprefix(prefix)
 
 
-def read_site(site, root, verify, public_base=catalog_v1.PUBLIC_BASE, *, allow_legacy=False):
-    if (Path(site) / "v2").exists():
-        catalog = catalog_v2.read(site, root, verify, public_base)
-        legacy = catalog_v1.read(site, root, verify, public_base)
-        if legacy != catalog_v2.legacy_projection(catalog):
-            raise ValueError("signed legacy catalog does not match the v2 projection")
-        return catalog
-    return catalog_v1.read(site, root, verify, public_base, allow_legacy=allow_legacy)
+def read_site(site, root, verify, public_base=catalog_v1.PUBLIC_BASE):
+    site = Path(site)
+    if any((site / name).exists() for name in ("v2", "catalog.json", "catalog.json.sig")):
+        raise ValueError("mixed Store output; use a single canonical v1 Pages archive")
+    return catalog_v1.read(site, root, verify, public_base)
 
 
 def restore(archive, site, root, verify, public_base=catalog_v1.PUBLIC_BASE, *, site_shell=False):
@@ -54,12 +51,12 @@ def restore(archive, site, root, verify, public_base=catalog_v1.PUBLIC_BASE, *, 
     if public_base != catalog_v1.PUBLIC_BASE:
         raise ValueError("a custom Store root requires a signed local Pages archive")
     try:
-        return restore_live(site, root, verify, live_fetch, site_shell=site_shell, prefer_v2=True)
+        return restore_live(site, root, verify, live_fetch, site_shell=site_shell)
     except OSError as err:
         raise ValueError("Could not restore the signed Store on Pages. Retry or use a verified --published-base archive.") from err
 
 
-def restore_live(site, root, verify, fetch, *, site_shell=False, prefer_v2=False):
+def restore_live(site, root, verify, fetch, *, site_shell=False):
     site = Path(site)
     site.mkdir()
     def save(name, limit):
@@ -71,32 +68,12 @@ def restore_live(site, root, verify, fetch, *, site_shell=False, prefer_v2=False
         path.write_bytes(data)
         return data
 
-    v2_index = None
-    if prefer_v2:
-        try:
-            v2_index = save("v2/index.json", catalog_v1.INDEX_BYTES)
-        except error.HTTPError as err:
-            if err.code != 404:
-                raise
-            err.close()
-    if v2_index is not None:
-        # Only a missing v2 index during first rollout permits v1 fallback.
-        # Once the v2 bytes are present, an invalid signature/missing child
-        # fails the entire republish instead of dropping modern entries.
-        catalog = catalog_v2.read_documents(
-            lambda name, limit: v2_index if name == "v2/index.json" else save(name, limit), root, verify)
-        legacy = catalog_v1.read_documents(save, root, verify)
-        if legacy != catalog_v2.legacy_projection(catalog):
-            raise ValueError("signed legacy catalog does not match the v2 projection")
-    else:
-        catalog = catalog_v1.read_documents(save, root, verify)
+    catalog = catalog_v1.read_documents(save, root, verify)
     objects = {}
     media = {}
     for title in catalog["games"]:
-        for entry in catalog_v2.packages(title):
+        for entry in catalog_v1.packages(title):
             size = entry["size"]
-            if v2_index is None and size > 100 << 20:
-                raise ValueError("invalid published package size")
             name = asset_name(entry["url"], catalog_v1.PUBLIC_BASE)
             if not re.fullmatch(r"games/[a-zA-Z0-9._-]+\.arc", name):
                 raise ValueError("unexpected published package path")
@@ -111,7 +88,7 @@ def restore_live(site, root, verify, fetch, *, site_shell=False, prefer_v2=False
                         or any(c in name for c in "?#") or name in objects):
                     raise ValueError("unexpected published game asset path")
                 media[name] = 4 << 20
-    if set(objects) & set(media) or sum(objects.values()) > catalog_v2.MAX_PAGES_SITE:
+    if set(objects) & set(media) or sum(objects.values()) > MAX_PAGES_SITE:
         raise ValueError("published package set does not fit the Pages budget")
     with ThreadPoolExecutor(max_workers=4) as workers:
         # Release each downloaded byte buffer before the next object.
@@ -119,14 +96,8 @@ def restore_live(site, root, verify, fetch, *, site_shell=False, prefer_v2=False
             save(*item)
         list(workers.map(fetch_one, {**objects, **media}.items()))
     listing_reviews.package_integrity(catalog, site)
-    catalog_v2.check_pages_budget(site)
+    catalog_v1.check_pages_budget(site)
     if site_shell:
         for name in ("index.html", "motd.txt", "favicon.svg"):
             save(name, 1 << 20)
     return catalog
-
-
-def convert_to_v1(site):
-    # Change only the NEW output. The signed source archive/Pages is untouched.
-    for name in ("catalog.json", "catalog.json.sig"):
-        (Path(site) / name).unlink(missing_ok=True)
