@@ -1,1 +1,20 @@
-{}
+{
+  "tinydungeon": {
+    "assets": {
+      "cover": "31a32d87609414386d486040d7f0559afeb6dd19dc1f116edcc595e7754d1bf0c344bddbce76f8a81813f4bd18ed7642d683fbf874a8cba4ca6f021db5cf6061.png",
+      "icon": "e46c7f287cfb54b6aaa79c50732eb23f1d7175d6d4ec57f1eab400941f3af47485a80bc367f95f8cdce0c4ab54273def1a01fd0eb675d473e2676cdb6dced9a4.png",
+      "screen1": "e6da56b0e5ca7eb2c35c97d3258623767e0c630870902718daceb27bb86e67fe5a30367c69253728367879c7f3a6d77348f95ddaecec59af5c4f7255997b84f4.png",
+      "screen2": "9fab0c929c6a35b0244602af37f5a63f2857d98e6adf87e3d867f65ef0dbc2882ab9878b3263a784c74aeb143fd9adfffc93f0802cd59d18a64de43eae2e8204.png",
+      "screen3": "dd05cc73578515f9020c12864725cba8d75e44b558c22cd186e28eb6174fce26c02f611b9a52f88942114a27eea096c604cb2c6d82554721762ecfc07317ae08.png"
+    },
+    "description": "Підземелля від першої особи: досліджуй лабіринти 16×16, бийся з монстрами, відкривай скрині й шукай Фонтан Життя. Оригінальна гра — Sven B (Lorandil). Потрібна Arclet OS 0.2.0 або новіша.\n\nОригінал (MIT): https://github.com/Lorandil/TinyDungeon\nКод порту й ліцензія MIT: https://github.com/ostapyrih/Arclet/tree/0cf6725322aaaeda0a01365ac0bff93e8974a279/games/tinydungeon",
+    "description_en": "A first-person dungeon crawler: explore 16×16 mazes, fight monsters, open chests and find the Fountain of Life. Original game by Sven B (Lorandil). Requires Arclet OS 0.2.0 or newer.\n\nOriginal (MIT): https://github.com/Lorandil/TinyDungeon\nArclet port and MIT notice: https://github.com/ostapyrih/Arclet/tree/0cf6725322aaaeda0a01365ac0bff93e8974a279/games/tinydungeon",
+    "game": "tinydungeon",
+    "genre": "rpg",
+    "id": 20,
+    "kind": "listing",
+    "removed_assets": [],
+    "title": "Tiny Dungeon",
+    "title_en": "Tiny Dungeon"
+  }
+}
