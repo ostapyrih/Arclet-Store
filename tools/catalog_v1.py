@@ -28,7 +28,7 @@ SUMMARY_FIELDS = ("genre", "version", "min_system", "abi", "manifest",
 # provides at a version, the hardware it needs and a priority. A record without them would
 # be skipped by every console, so it is not published.
 DRIVER_PROVIDES = {"render3d"}
-DRIVER_HARDWARE = {"color-display", "mono-display", "psram", "sd", "speaker", "piezo", "wifi", "gamepad"}
+DRIVER_HARDWARE = {"color-display", "mono-display", "psram", "sd", "speaker", "stereo", "piezo", "wifi", "gamepad"}
 
 
 def check_driver(game):
