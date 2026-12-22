@@ -20,7 +20,6 @@ MAX_PACKAGE = 100 << 20  # what the private build repository can hold
 GENRES = frozenset({"action", "adventure", "arcade", "puzzle", "platformer", "rpg",
                     "racing", "simulation", "sports", "strategy", "other"})
 TARGETS = {"esp32": 1, "esp32s3": 2}  # the package's architecture number
-WASM = 128
 HEADER = struct.Struct("<4sHH5I")
 SEGMENT = struct.Struct("<B3xHH6I")
 MANIFEST_BYTES = 356
@@ -136,7 +135,7 @@ def signed_body(blob, record, target):
         raise ValueError("not an ABI 1.0 game package")
     if (gid, kind, version) != (record["game"], 0, record["version"]):
         raise ValueError("the package is for another game, version or kind")
-    if [s[0] for s in segments if s[0] != WASM] != [TARGETS[target]]:
+    if [s[0] for s in segments] != [TARGETS[target]]:
         raise ValueError(f"the package is not built for {target} alone")
     manifest_hex = blob[manifest:manifest + manifest_size].hex()
     if record["builds"][target].get("compatibility", {}).get("manifest") != manifest_hex:
