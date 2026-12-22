@@ -51,6 +51,9 @@ jobs:
       - name: Publish without games
         run: |
           mkdir "$RUNNER_TEMP/builds"
+          # The approved games live in the private builds repository, which this job cannot read.
+          echo '{}' > reviewed-releases.json
+          echo '{}' > reviewed-listings.json
           export K="$RUNNER_TEMP" PYTHONPATH=../arclet/build/toolchain/sdk/sdk/tools
           python3 - <<'PY'
           import arckeys, ed25519, os
