@@ -26,6 +26,7 @@ import tempfile
 
 import catalog_v1
 import default_icons
+import previous
 import reviewed
 
 HERE = Path(__file__).resolve().parents[1]
@@ -89,7 +90,7 @@ def write_index(site, games, date):
         encoding="utf-8")
 
 
-def publish(site, releases, listings, modules, private, key, cert, unlisted, base):
+def publish(site, releases, listings, modules, private, key, cert, unlisted, base, archive=None):
     """Make the complete site from the approvals and the built system modules."""
     import arccatalog
     import arcrelease
@@ -122,6 +123,7 @@ def publish(site, releases, listings, modules, private, key, cert, unlisted, bas
     catalog_v1.write(site, date, system, games, lambda data: certificate + arcrelease.sign(data, str(key)), prefix)
     shutil.copyfile(HERE / "motd.txt", site / "motd.txt")
     write_index(site, games, date)
+    previous.keep(site, archive, prefix)
     if sum(p.stat().st_size for p in site.rglob("*") if p.is_file()) > MAX_SITE:
         raise ValueError(f"the site is larger than {MAX_SITE} bytes")
     return games
@@ -132,6 +134,7 @@ def main():
     for name in ("arclet", "builds", "out", "key", "cert"):
         ap.add_argument("--" + name, required=True, type=lambda p: Path(p).resolve())
     ap.add_argument("--base-url", default=catalog_v1.PUBLIC_BASE)
+    ap.add_argument("--previous", type=Path, help="artifact.tar of the last Pages deployment")
     a = ap.parse_args()
     if a.out.exists():
         ap.error(f"{a.out} already exists")
@@ -140,7 +143,7 @@ def main():
     releases, listings = approvals(json.loads(os.environ.get("REVIEWED_RELEASE") or "null"))
     a.out.mkdir(parents=True)
     games = publish(a.out, releases, listings, system_modules(a.arclet, config["system"], a.key, a.cert),
-                    a.builds, a.key, a.cert, set(config["unlisted_games"]), a.base_url)
+                    a.builds, a.key, a.cert, set(config["unlisted_games"]), a.base_url, a.previous)
     reviewed.save(HERE / "reviewed-releases.json", releases)
     reviewed.save(HERE / "reviewed-listings.json", listings)
     print(f"publish: {a.out}: {len(games)} games")

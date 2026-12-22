@@ -10,6 +10,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -20,6 +21,7 @@ import arccatalog  # noqa: E402
 import arckeys  # noqa: E402
 import catalog_v1  # noqa: E402
 import ed25519  # noqa: E402
+import previous  # noqa: E402
 import publish  # noqa: E402
 import reviewed  # noqa: E402
 
@@ -96,12 +98,12 @@ class Publish(unittest.TestCase):
         return dict({"kind": "listing", "id": review, "game": game, "title": "", "title_en": "Renamed", "description": "",
                      "description_en": "New text", "genre": "puzzle", "assets": {}, "removed_assets": []}, **fields)
 
-    def site(self, releases, listings=None, unlisted=()):
+    def site(self, releases, listings=None, unlisted=(), archive=None):
         self.sites += 1
         out = self.root / f"site{self.sites}"
         out.mkdir()
         publish.publish(out, releases, listings or {}, self.modules, self.builds, self.root / "store.key",
-                        self.root / "store.cert", set(unlisted), BASE)
+                        self.root / "store.cert", set(unlisted), BASE, archive)
         return out
 
     def game(self, site, game="demo"):
@@ -198,6 +200,29 @@ class Publish(unittest.TestCase):
             rows += json.loads(data)["games"]
         self.assertEqual([r["id"] for r in rows], [f"game-{i}" for i in reversed(range(20))])
         self.assertEqual(rows[0]["targets"], {t: {"size": e["size"]} for t, e in self.game(site, "game-19")["targets"].items()})
+
+    def test_a_cached_index_still_works(self):
+        sites, archive = [], None
+        for i in range(previous.KEEP + 2):
+            sites.append(self.site({"demo": self.release(review=i + 1, version=(1, i, 0))}, archive=archive))
+            archive = self.root / f"pages{i}.tar"
+            with tarfile.open(archive, "w") as tar:
+                tar.add(sites[-1], arcname=".")
+        def documents(site):
+            revision = json.loads((site / "v1/index.json").read_text())["revision"]
+            return {p.relative_to(site): p.read_bytes() for p in (site / "v1" / revision).rglob("*") if p.is_file()}
+        last = sites[-1]
+        for old in sites[1:]:
+            for name, data in documents(old).items():
+                self.assertEqual((last / name).read_bytes(), data)
+            for entry in self.game(old)["targets"].values():
+                data = (last / entry["url"].removeprefix(BASE)).read_bytes()
+                self.assertEqual(hashlib.sha512(data).hexdigest(), entry["sha512"])
+        self.assertFalse(any((last / name).exists() for name in documents(sites[0])))
+        self.assertFalse((last / "games/demo-1.0.0.esp32.arc").exists())
+        again = self.site({"demo": self.release(review=previous.KEEP + 2, version=(1, previous.KEEP + 1, 0))}, archive=archive)
+        self.assertEqual(json.loads((again / previous.KEPT).read_text()), json.loads((last / previous.KEPT).read_text()))
+        subprocess.run([sys.executable, ARCLET / "os/tests/run_store_site.py", last / "v1", self.root / "root.pub"], check=True)
 
 
 if __name__ == "__main__":

@@ -95,6 +95,9 @@ hexadecimal SHA-256 revision. The digest covers the sorted-key UTF-8 encoding
 of `{format:1,schema:"arclet-store-v1",date,system,games}` with the full records and localized text, after
 the Store-root URLs are normalized. The curated public order is retained and
 the system records are sorted by ID. IDs must be unique across both groups.
+Caches may serve `index.json` for ten minutes after a publication, so the site also keeps
+the previous six revisions and the files they name (`tools/previous.py`).
+
 Pages are numbered from 1, use up to 8 games per page (possibly fewer to stay
 within the byte limit), and exclude the system entries. An empty public catalog
 has `pages=0,total=0`. Total public records are bounded at 4096 and system

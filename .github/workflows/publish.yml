@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: read
     steps:
       # The newest approvals, including those recorded while this run was waiting.
       - uses: actions/checkout@v4
@@ -76,12 +77,21 @@ jobs:
           umask 077
           printf '%s\n' "$STORE_KEY" > "$RUNNER_TEMP/store.key"
           printf '%s' "$STORE_CERT" | base64 -d > "$RUNNER_TEMP/store.cert"
+      - name: The last published site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --workflow publish.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run" --name github-pages --dir "$RUNNER_TEMP/previous" ||
+            echo "::warning::No earlier site to keep: consoles with a cached index wait up to ten minutes."
       - name: Build and sign
         env:
           REVIEWED_RELEASE: ${{ inputs.release }}
-        run: >-
-          python3 tools/publish.py --arclet ../arclet --builds private-builds --out site
-          --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert"
+        run: |
+          previous=()
+          if [ -f "$RUNNER_TEMP/previous/artifact.tar" ]; then previous=(--previous "$RUNNER_TEMP/previous/artifact.tar"); fi
+          python3 tools/publish.py --arclet ../arclet --builds private-builds --out site \
+            --key "$RUNNER_TEMP/store.key" --cert "$RUNNER_TEMP/store.cert" "${previous[@]}"
       - name: The console's own reader accepts the site
         run: python3 ../arclet/os/tests/run_store_site.py site/v1 ../arclet/keys/project.pub
       - name: Record the approval
@@ -95,6 +105,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+          retention-days: 90 # the next publication keeps these revisions online
 
   deploy:
     needs: build
