@@ -1,6 +1,6 @@
 # Arclet Store
 
-[Browse games](https://store.arcletos.com/) · [Submit a game](https://developer.arcletos.com/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS](https://github.com/ostapyrih/Arclet) · [Developer docs](https://ostapyrih.github.io/Arclet-Docs/) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
+[Browse games](https://store.arcletos.com/) · [Submit a game](https://developer.arcletos.com/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS](https://github.com/ostapyrih/Arclet) · [Developer docs](https://docs.arcletos.com/) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
 
 Arclet Store publishes the **signed game catalog and installable packages**
 for Arclet ESP32 handhelds. The Python publisher runs in GitHub Actions and
