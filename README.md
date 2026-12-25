@@ -1,6 +1,6 @@
 # Arclet Store
 
-[Browse games](https://arclet.ostapyrih.com/store/) · [Submit a game](https://arclet.ostapyrih.com/developer/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS](https://github.com/ostapyrih/Arclet) · [Developer docs](https://ostapyrih.github.io/Arclet-Docs/) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
+[Browse games](https://arcletos.com/store/) · [Submit a game](https://arcletos.com/developer/) · [Catalog index](https://ostapyrih.github.io/Arclet-Store/v1/index.json) · [Arclet OS](https://github.com/ostapyrih/Arclet) · [Developer docs](https://ostapyrih.github.io/Arclet-Docs/) · [Arclet Network](https://github.com/ostapyrih/Arclet-Network)
 
 Arclet Store publishes the **signed game catalog and installable packages**
 for Arclet ESP32 handhelds. The Python publisher runs in GitHub Actions and
@@ -14,7 +14,7 @@ that clients can verify.
 
 ## Publish a game
 
-1. Create a project in the [Developer Console](https://arclet.ostapyrih.com/developer/).
+1. Create a project in the [Developer Console](https://arcletos.com/developer/).
    Save the English listing, select a category and add a cover and 2–6 distinct
    screenshots. A Ukrainian translation and square game icon are optional.
 2. Send the sources: `arclet upload .` or drop an `.arcb` made by `arclet bundle`
