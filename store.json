@@ -1,7 +1,7 @@
 {
   "arclet": {
     "repo": "ostapyrih/Arclet",
-    "ref": "39e2a3c88b6511e17d8251c866e312585ada38a7"
+    "ref": "4ae96f3690243a701574c959f3a233a27d80dd22"
   },
   "system": [
     "apps/store",
